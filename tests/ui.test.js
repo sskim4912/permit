@@ -510,11 +510,27 @@ test('administrator edits from the detail dialog, enters reviewer locally, reuse
  }finally{dom.window.close();}
 });
 
+test('company is visible beside the name and in details only for the owner and administrator',async()=>{
+ const {dom,d,login}=await setup({own:true});try{
+  const company=id=>d.querySelector('[data-record="'+id+'"] .visitor-company').textContent;
+  assert.equal(company('one'),base.company);
+  assert.equal(company('two'),'***');
+  d.querySelector('[data-details=one]').click();
+  assert.equal(d.querySelector('#recordDetails [data-field="소속 회사"] dd').textContent,base.company);
+  assert.equal(d.querySelector('#recordReviewerBar').hidden,true);
+  d.querySelector('#closeRecord').click();
+  await login();
+  assert.equal(company('one'),base.company);
+  assert.equal(company('two'),base.company);
+  d.querySelector('[data-details=two]').click();
+  assert.equal(d.querySelector('#recordDetails [data-field="소속 회사"] dd').textContent,base.company);
+ }finally{dom.window.close();}
+});
 test('public detail dialog shows full purpose without private company, original birth or management actions',async()=>{
  const {dom,d}=await setup();try{
   const row=d.querySelector('[data-record=one]');assert.equal(row.querySelectorAll('details,[data-edit],[data-delete]').length,0);d.querySelector('[data-details=one]').click();
   assert.equal(d.querySelector('#recordDialog').open,true);assert.equal(d.querySelector('#recordDetails .record-purpose dd').textContent,base.purpose);assert.equal(d.querySelector('#recordReviewerBar').hidden,true);
-  assert.ok(!d.querySelector('#recordDetails').textContent.includes(base.birth));assert.ok(!d.querySelector('#recordDetails').textContent.includes(base.company));assert.equal(d.querySelectorAll('#recordDialog [data-edit],#recordDialog [data-delete],#recordDialog [data-notification]').length,0);
+  assert.ok(!d.querySelector('#recordDetails').textContent.includes(base.birth));assert.ok(!d.querySelector('#recordDetails').textContent.includes(base.company));assert.equal(d.querySelector('#recordDetails [data-field="소속 회사"] dd').textContent,'***');assert.equal(d.querySelectorAll('#recordDialog [data-edit],#recordDialog [data-delete],#recordDialog [data-notification]').length,0);
  }finally{dom.window.close();}
 });
 
