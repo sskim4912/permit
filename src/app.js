@@ -165,6 +165,7 @@ const historyClock=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'
 let historySequence=0;
 function clearHistory(){
  historySequence++;
+ clearTimeout(historyInputTimer);
  $('requestHistoryPanel').open=false;
  $('historySearch').reset();
  for(const id of ['historyMessage','historyMatches','historyCurrent','historyEvents'])$(id).textContent='';
@@ -178,7 +179,7 @@ function receipt(title,records){
  $('saveReceipt').scrollIntoView?.({block:'nearest'});
 }
 function historyDescription(event){
- if(event.kind==='failed')return FAILURE_REASONS[event.reason]||'수정 실패';
+ if(['failed','approval_failed'].includes(event.kind))return FAILURE_REASONS[event.reason]||'처리 실패';
  if(event.legacy)return '기존 기록 · 변경 항목 미기록';
  const dates=historyDates(event.dates);
  const previous=historyDates(event.previous);
@@ -187,33 +188,43 @@ function historyDescription(event){
 }
 async function showHistory(id){
  const sequence=++historySequence;
+ for(const button of $('historyMatches').querySelectorAll('button')){
+  if(button.dataset.historyId===id)button.setAttribute('aria-current','true');
+  else button.removeAttribute('aria-current');
+ }
  $('historyDetail').hidden=true;$('historyMessage').textContent='처리 이력을 불러오는 중입니다.';
  try{
   const result=await api('history',{id});
   if(!admin||sequence!==historySequence)return;
-  if(!result.status&&!result.events.length){$('historyMessage').textContent='해당 신청번호의 기록이 없습니다.';return;}
-  $('historyCurrent').textContent=[result.name,'신청번호 '+result.id,result.status,historyDates(result.dates)&&'방문일 '+historyDates(result.dates)].filter(Boolean).join(' · ');
-  $('historyEvents').innerHTML=result.events.map(event=>`<tr><td>${esc(event.at?historyClock.format(new Date(event.at)):'—')}</td><td class="${event.kind==='failed'?'history-failed':'history-saved'}">${esc(HISTORY_RESULTS[event.kind]||event.kind)}</td><td>${esc([event.role,event.actor].filter(Boolean).join(' · ')||'—')}</td><td>${esc(historyDescription(event))}</td></tr>`).join('');
+  if(!result.status&&!result.events.length){$('historyMessage').textContent='선택한 방문 건의 기록이 없습니다.';return;}
+  $('historyCurrent').textContent=[result.name,result.status,historyDates(result.dates)&&'방문일 '+historyDates(result.dates),result.applicant&&'신청자 '+result.applicant,result.approver&&'최종 승인자 '+result.approver].filter(Boolean).join(' · ');
+  $('historyEvents').innerHTML=result.events.map(event=>`<tr><td>${esc(event.at?historyClock.format(new Date(event.at)):'—')}</td><td class="${['failed','approval_failed'].includes(event.kind)?'history-failed':'history-saved'}">${esc(HISTORY_RESULTS[event.kind]||event.kind)}</td><td>${esc([event.role,event.actor].filter(Boolean).join(' · ')||'—')}</td><td>${esc(historyDescription(event))}</td></tr>`).join('');
   $('historyMessage').textContent='';$('historyDetail').hidden=false;
  }catch(error){if(admin&&sequence===historySequence)$('historyMessage').textContent=error.message;}
 }
-$('historySearch').onsubmit=async event=>{
- event.preventDefault();
+let historyInputTimer;
+async function searchHistory(reuse=false){
  if(!admin)return;
- const term=$('historyTerm').value.trim(),date=$('historyDate').value;
+ clearTimeout(historyInputTimer);
+ const term=$('historyTerm').value.trim(),actor=$('historyActor').value.trim();
  $('historyMatches').textContent='';$('historyDetail').hidden=true;
- if(/^[A-Za-z0-9]{20}$/.test(term)&&!date){await showHistory(term);return;}
  const sequence=++historySequence;
- if(!term&&!date){$('historyMessage').textContent='이름, 신청번호 또는 방문일을 입력해 주세요.';return;}
- $('historyMessage').textContent='신청을 찾는 중입니다.';
+ if(!term&&!actor){$('historyMessage').textContent='방문자, 신청자 또는 처리자 이름을 입력해 주세요.';return;}
+ $('historyMessage').textContent='방문 이력을 찾는 중입니다.';
  try{
-  const matches=await api('history-search',{term,date});
+  const matches=await api('history-search',{term,actor,reuse});
   if(!admin||sequence!==historySequence)return;
-  if(matches.length===1){await showHistory(matches[0].id);return;}
-  $('historyMessage').textContent=matches.length?'신청을 선택해 주세요. 최대 50건이 표시됩니다.':'조건에 맞는 신청이 없습니다.';
-  $('historyMatches').innerHTML=matches.map(row=>`<li><button type="button" class="outline" data-history-id="${esc(row.id)}">${esc([row.name,row.id,historyDates(row.dates),row.status].filter(Boolean).join(' · '))}</button></li>`).join('');
+  $('historyMessage').textContent=matches.length?'최신 방문일 순으로 최대 50건을 표시합니다.':'조건에 맞는 방문 이력이 없습니다.';
+  $('historyMatches').innerHTML=matches.map(row=>`<li><button type="button" class="outline" data-history-id="${esc(row.id)}"><strong>${esc(historyDates(row.dates)||'기존 기록')}${row.status?` · ${esc(row.status)}`:''}</strong><span>${esc([row.name,row.applicant&&'신청자 '+row.applicant,row.approver&&'최종 승인자 '+row.approver].filter(Boolean).join(' · '))}</span></button></li>`).join('');
+  if(matches.length)await showHistory(matches[0].id);
  }catch(error){if(admin&&sequence===historySequence)$('historyMessage').textContent=error.message;}
-};
+}
+$('historySearch').onsubmit=event=>{event.preventDefault();void searchHistory();};
+for(const id of ['historyTerm','historyActor'])$(id).addEventListener('input',event=>{
+ clearTimeout(historyInputTimer);
+ historySequence++;
+ if(!event.isComposing)historyInputTimer=setTimeout(()=>searchHistory(true),450);
+});
 $('historyMatches').onclick=event=>{
  const match=event.target.closest('[data-history-id]');
  if(admin&&match)void showHistory(match.dataset.historyId);

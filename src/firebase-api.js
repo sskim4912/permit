@@ -73,10 +73,10 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
   function erase(writer,ref,before,actor){
     writer.delete(ref);writer.delete(doc(db,'publicRequests',ref.id));
     if(before.owner_key)writer.delete(copyRef(before.owner_key,ref.id));
-    writer.set(doc(db,'requestDeletions',ref.id),{actor_name:actor,deleted_at:serverTimestamp(),author_name:before.author_name||'',owner_key:before.owner_key||'',version:before.version,visitor_name:before.name,dates:visitRange(before),role:isAdmin()?'관리자':'신청자'});
+    writer.set(doc(db,'requestDeletions',ref.id),{actor_name:actor,deleted_at:serverTimestamp(),author_name:before.author_name||'',owner_key:before.owner_key||'',version:before.version,visitor_name:before.name,dates:visitRange(before),role:isAdmin()?'관리자':'신청자',...(before.final_approved?.by?{approver:before.final_approved.by}:{})});
   }
   const requireAdmin=()=>{if(!isAdmin())throw Error('관리자 로그인이 필요합니다.');};
-  let directoryCache=null;
+  let directoryCache=null,historySearchCache=null;
   async function api(path,data){await ready;try{
     if(path==='session')return {reviewer:isAdmin()};
     if(path==='login'){
@@ -106,15 +106,33 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
     }
     if(path==='history-search'){
       requireAdmin();
-      const term=String(data.term||'').trim().toLocaleLowerCase(),date=String(data.date||'');
-      if(!term&&!date)return [];
-      const [originals,deleted]=await Promise.all([
-        getDocs(collection(db,'requests')),getDocs(collection(db,'requestDeletions'))
-      ]);
-      return [...originals.docs.map(doc=>({id:doc.id,name:doc.data().name,dates:visitRange(doc.data()),status:doc.data().status,deleted:false})),
-        ...deleted.docs.map(doc=>({id:doc.id,name:doc.data().visitor_name||'',dates:doc.data().dates||[],status:'삭제됨',deleted:true}))]
-        .filter(row=>(!term||row.id.toLocaleLowerCase()===term||row.name.toLocaleLowerCase().includes(term))&&(!date||(row.dates[0]<=date&&date<=row.dates[1])))
-        .sort((a,b)=>(b.dates[0]||'').localeCompare(a.dates[0]||'')||a.id.localeCompare(b.id)).slice(0,50);
+      const term=String(data.term||'').trim().toLocaleLowerCase(),actor=String(data.actor||'').trim().toLocaleLowerCase();
+      const date=String(data.date||'');
+      if(!term&&!actor&&!date)return [];
+      if(!data.reuse||!historySearchCache||Date.now()-historySearchCache.at>15000){
+        historySearchCache={at:Date.now(),pending:Promise.all([
+          getDocs(collection(db,'requests')),getDocs(collection(db,'requestDeletions'))
+        ])};
+      }
+      const search=historySearchCache;
+      const [originals,deleted]=await search.pending.catch(error=>{
+        if(historySearchCache===search)historySearchCache=null;
+        throw error;
+      });
+      const matches=value=>String(value||'').toLocaleLowerCase().includes(actor);
+      return [...originals.docs.map(doc=>{
+        const row=doc.data();
+        return {id:doc.id,name:row.name,dates:visitRange(row),status:row.status,deleted:false,
+          applicant:row.author_name,approver:row.final_approved?.by,
+          actors:[row.author_name,row.reviewer,row.modified_by,...APPROVAL_KEYS.map(key=>row[key]?.by)]};
+      }),...deleted.docs.map(doc=>{
+        const row=doc.data();
+        return {id:doc.id,name:row.visitor_name||'',dates:row.dates||[],status:'삭제됨',deleted:true,
+          applicant:row.author_name,approver:row.approver,actors:[row.author_name,row.actor_name,row.approver]};
+      })]
+        .filter(row=>(!term||row.name.toLocaleLowerCase().includes(term))&&(!actor||row.actors.some(matches))&&(!date||(row.dates[0]<=date&&date<=row.dates[1])))
+        .sort((a,b)=>(b.dates[0]||'').localeCompare(a.dates[0]||'')||a.id.localeCompare(b.id)).slice(0,50)
+        .map(({actors,...row})=>row);
     }
     if(path==='history'){
       requireAdmin();
@@ -135,8 +153,8 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
         if(stamp&&!events.some(event=>event.kind===kind))events.push({kind,at:eventTime(stamp.at),actor:stamp.by,legacy:true});
       }
       if(deletion)events.push({kind:'deleted',at:eventTime(deletion.deleted_at),actor:deletion.actor_name,role:deletion.role,dates:deletion.dates});
-      for(const failure of [...adminFailures.docs,...(ownerFailures?.docs||[])])events.push({kind:'failed',at:eventTime(failure.data().at),reason:failure.data().reason,role:failure.data().role||'신청자'});
-      return {id,name:row?.name||deletion?.visitor_name||'',status:row?.status||(deletion?'삭제됨':''),dates:row?visitRange(row):deletion?.dates||[],events:events.sort((a,b)=>a.at.localeCompare(b.at))};
+      for(const failure of [...adminFailures.docs,...(ownerFailures?.docs||[])])events.push({kind:failure.data().operation==='approval'?'approval_failed':'failed',at:eventTime(failure.data().at),reason:failure.data().reason,role:failure.data().role||'신청자',actor:failure.data().actor});
+      return {id,name:row?.name||deletion?.visitor_name||'',applicant:row?.author_name||deletion?.author_name,approver:row?.final_approved?.by||deletion?.approver,status:row?.status||(deletion?'삭제됨':''),dates:row?visitRange(row):deletion?.dates||[],events:events.sort((a,b)=>a.at.localeCompare(b.at))};
     }
     if(path==='requests'&&!data){
       const snapshot=await getDocs(isAdmin()?collection(db,'requests'):query(collection(db,'publicRequests'),where('privacy_version','==',1)));
@@ -245,16 +263,17 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
     throw Error('지원하지 않는 요청입니다.');
   }catch(error){
     if(path==='directory')directoryCache=null;
-    if(path==='owner-update'){
-      const reason=editFailureReason(error),key=browserKey(),id=String(data.id||'');
-      if(reason&&key&&/^[A-Za-z0-9]{20}$/.test(id)){
-        void setDoc(doc(collection(db,'applicantCopies',key,'requestEditAttempts')),{request_id:id,reason,at:serverTimestamp()}).catch(()=>{});
-      }
-    }
-    if(path==='update'){
+    if(['owner-update','update','approval'].includes(path)){
       const reason=editFailureReason(error),id=String(data.id||'');
-      if(reason&&isAdmin()&&/^[A-Za-z0-9]{20}$/.test(id)){
-        void setDoc(doc(collection(db,'requestHistory',id,'requestEditAttempts')),{request_id:id,reason,role:'관리자',at:serverTimestamp()}).catch(()=>{});
+      if(reason&&/^[A-Za-z0-9]{20}$/.test(id)){
+        const attempt={request_id:id,reason,at:serverTimestamp(),operation:path==='approval'?'approval':'update'};
+        if(isAdmin()){
+          const actor=String(data.reviewer||'').trim().slice(0,50);
+          void setDoc(doc(collection(db,'requestHistory',id,'requestEditAttempts')),{...attempt,role:'관리자',actor}).catch(()=>{});
+        }else if(path!=='update'){
+          const key=browserKey();
+          if(key)void setDoc(doc(collection(db,'applicantCopies',key,'requestEditAttempts')),attempt).catch(()=>{});
+        }
       }
     }
     const messages={'auth/invalid-credential':'비밀번호가 맞지 않습니다.','auth/wrong-password':'비밀번호가 맞지 않습니다.','auth/user-not-found':'관리자 계정이 등록되지 않았습니다.','auth/too-many-requests':'로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.','auth/network-request-failed':'네트워크 연결을 확인해 주세요.','permission-denied':'접근 권한이 없습니다. Firestore 규칙과 관리자 계정을 확인해 주세요.','unavailable':'서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'};
@@ -269,13 +288,14 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
     }
   });
   let cacheUID=auth.currentUser?.uid||'';
-  auth.onAuthStateChanged(user=>{const uid=user?.uid||'';if(uid!==cacheUID){cacheUID=uid;requestCache.clear();directoryCache=null;}});
+  auth.onAuthStateChanged(user=>{const uid=user?.uid||'';if(uid!==cacheUID){cacheUID=uid;requestCache.clear();directoryCache=null;historySearchCache=null;}});
   async function cachedAPI(path,data,options){
     await ready;
     if(path==='requests'&&!data)return requestCache.read(JSON.stringify([config.projectId,auth.currentUser?.uid||'',isAdmin(),browserKey()]),{force:options?.force||!options?.reuse});
-    if(path==='login'||path==='logout'){requestCache.clear();directoryCache=null;}
+    if(path==='login'||path==='logout'){requestCache.clear();directoryCache=null;historySearchCache=null;}
     let result;try{result=await api(path,data);}catch(error){if(data)requestCache.clear();throw error;}
     if(data&&['requests','update','owner-update','approval','bulk','owner-delete'].includes(path)){
+      historySearchCache=null;
       requestCache.changed(result.ids||data.items?.map(item=>item.id)||[data.id]);
     }
     return result;

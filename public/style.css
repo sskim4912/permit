@@ -486,3 +486,9 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
  .history-table td{display:table-cell}
  .history-table td::before{display:none}
 }
+.history-visit-list{border-left:2px solid #d8e4dc;margin:8px 0;padding-left:16px}
+.history-visit-list:empty{display:none}
+.history-visit-list li::marker{color:#397752;font-weight:700}
+.history-visit-list button{display:grid;gap:3px;max-width:100%;text-align:left}
+.history-visit-list button[aria-current="true"]{background:#ecf6ed;border-color:#78aa8b}
+.history-visit-list button span{font-size:12px;font-weight:400}

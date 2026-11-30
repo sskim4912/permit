@@ -39,12 +39,12 @@
 <details id="requestHistoryPanel" class="request-history" hidden>
 <summary>신청 처리 이력</summary>
 <form id="historySearch">
-<label>방문자 이름 또는 신청번호<input id="historyTerm" type="search" maxlength="200"></label>
-<label>현재 방문일<input id="historyDate" type="date"></label>
+<label>방문자 이름<input id="historyTerm" type="search" maxlength="200"></label>
+<label>신청자·승인자·최근 처리자<input id="historyActor" type="search" maxlength="50"></label>
 <button class="primary">조회</button>
 </form>
 <p id="historyMessage" role="status"></p>
-<ul id="historyMatches"></ul>
+<ol id="historyMatches" class="history-visit-list" aria-label="방문일 최신순"></ol>
 <div id="historyDetail" hidden>
 <p id="historyCurrent" class="history-current"></p>
 <div class="history-table"><table><thead><tr><th scope="col">처리 시각</th><th scope="col">결과</th><th scope="col">처리자</th><th scope="col">변경 내용</th></tr></thead><tbody id="historyEvents"></tbody></table></div>

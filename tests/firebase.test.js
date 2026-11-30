@@ -321,5 +321,7 @@ test('administrator history tracks saved dates, failed attempts and deleted requ
   result=await service.api('history',{id});
   assert.equal(result.status,'삭제됨');assert.equal(result.events.at(-1).kind,'deleted');
   assert.ok((await service.api('history-search',{term:'이력 방문자',date:'2026-10-22'})).some(row=>row.id===id&&row.deleted));
+  assert.ok((await service.api('history-search',{term:'이력 방문자',actor:'이력 신청자'})).some(row=>row.id===id&&row.deleted));
+  assert.ok(!(await service.api('history-search',{term:'이력 방문자',actor:'해당 없음'})).some(row=>row.id===id));
  }finally{await service.api('logout',{});await deleteApp(owner.app);}
 });
