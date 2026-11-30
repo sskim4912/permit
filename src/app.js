@@ -284,7 +284,39 @@ async function processApproval(checkbox){
  try{await api('approval',{id:row.id,version:row.version,stage,...(admin?{reviewer:actor}:{})});selected.delete(row.id);if(editing?.id===row.id)closeEditor();toast(label+' 처리 완료');await refresh();}
  catch(e){$('adminError').textContent=e.message;toast(e.message);}finally{busy=false;render();}
 }
-function render(){updateConsent();directoryUI.setAdmin(admin);$('notificationManual').hidden=!(admin&&notificationManualEligible);const focused=$('requestPanel').contains(document.activeElement)?document.activeElement:null;if($('requestPanel').closest('#list'))$('formHome').append($('requestPanel'));
+const entryCollapsed={visitor:false,administrator:true};
+const entryMode=()=>admin?'administrator':'visitor';
+function renderEntryVisibility(){
+ const collapsed=!editing&&entryCollapsed[entryMode()];
+ $('entryContent').hidden=collapsed;
+ $('entryToggle').hidden=!!editing;
+ $('entryToggle').textContent=collapsed?'펼치기':'접기';
+ $('entryToggle').setAttribute('aria-expanded',String(!collapsed));
+}
+$('entryToggle').onclick=()=>{
+ if(editing)return;
+ const mode=entryMode();
+ entryCollapsed[mode]=!entryCollapsed[mode];
+ renderEntryVisibility();
+};
+function visibleRosterAnchor(){
+ if(editing||document.querySelector('dialog[open]'))return null;
+ const header=document.querySelector('.roster-table thead').getBoundingClientRect();
+ const boundary=Math.max(0,header.bottom);
+ for(const row of $('list').querySelectorAll('[data-record]')){
+  const rect=row.getBoundingClientRect();
+  if(rect.bottom>boundary&&rect.top<window.innerHeight)return {id:row.dataset.record,top:rect.top};
+ }
+ return null;
+}
+function restoreRosterAnchor(anchor){
+ if(!anchor)return;
+ const row=[...$('list').querySelectorAll('[data-record]')].find(item=>item.dataset.record===anchor.id);
+ if(!row)return;
+ const delta=row.getBoundingClientRect().top-anchor.top;
+ if(Math.abs(delta)>=1)window.scrollBy({top:delta,behavior:'instant'});
+}
+function render(){renderEntryVisibility();updateConsent();directoryUI.setAdmin(admin);$('notificationManual').hidden=!(admin&&notificationManualEligible);const focused=$('requestPanel').contains(document.activeElement)?document.activeElement:null;if($('requestPanel').closest('#list'))$('formHome').append($('requestPanel'));
  renderWeek();renderSort();const managed=admin||hasOwn();document.body.classList.toggle('admin-mode',managed);$('adminControls').hidden=!managed;$('mail').hidden=!admin;$('approve').hidden=!admin;$('ownerHelp').hidden=managed;$('processorLabel').textContent='관리자 담당자 이름';$('modeHint').textContent=admin?'관리자 담당자 이름으로 수정·삭제·발주처 제출을 처리합니다.':'같은 브라우저의 본인 신청은 이름을 다시 입력하지 않고 수정·삭제할 수 있습니다. (최대 5명 선택)';$('adminSettings').hidden=!admin;$('requestHistoryPanel').hidden=!admin;if(!admin&&$('requestHistoryPanel').open)clearHistory();$('applicantDownload').hidden=true;$('adminActor').hidden=!admin;document.querySelectorAll('.admin-only').forEach(element=>element.hidden=!admin);$('loginLabel').textContent=admin?'관리자 모드 · 로그아웃':'관리자 접속';
  const list=visibleRows();if(editing&&!list.some(row=>row.id===editing.id))list.unshift(editing);$('count').textContent=list.length+'명';
  const cell=(label,value,cls='')=>`<td data-label="${label}" class="${cls}">${value}</td>`;
@@ -300,7 +332,7 @@ function render(){updateConsent();directoryUI.setAdmin(admin);$('notificationMan
  return `<tr data-record="${esc(row.id)}" class="${selected.has(row.id)?'selected':''}">${cell('순번',`<span class="number-choice"><span>${index+1}</span>${canEdit(row)?`<input type="checkbox" data-select="${esc(row.id)}" aria-label="${esc(row.name||'신청')} 선택" ${selected.has(row.id)?'checked':''}>`:''}</span>`,'number-cell')}${cell('출입날짜',rosterVisitPeriod(row))}${cell('이름',`<button type="button" class="record-info record-link" data-details="${esc(row.id)}"><span class="visitor-identity"><span class="visitor-name">${value('name')}</span><span class="visitor-company visitor-company-mobile" title="${esc(visibleCompany(row,personal))}">${esc(personal&&!row.company?'—':visibleCompany(row,personal))}</span></span><span class="record-action-label">상세·수정</span></button>`)}${cell('소속 회사',`<span class="visitor-company">${esc(personal&&!row.company?'—':visibleCompany(row,personal))}</span>`)}${cell('생년월일',value('birth'))}${cell('휴대전화번호',`<span class="roster-phone-full" aria-label="${esc(phone)}">${phoneParts?`${esc(phoneParts[1])}<br>${esc(phoneCompact)}`:esc(phone)}</span><span class="roster-phone-compact"><span class="roster-phone-label">${esc(phoneLabel)}</span><span>${esc(phoneCompact)}</span></span>`)}${cell('차량번호',value('plate'))}${cell('차명',value('vehicle_name'))}${cell('운전자 해당여부',value('role'))}${cell('방문목적',`<span class="purpose-preview" title="${esc(purpose)}">${esc(purposePreview)}</span>`)}${cell('출입위치',esc(row.gate||'—'))}${approvalStages.map(([key,label])=>approvalCell(row,key,label)).join('')}${cell('점심신청',esc(lunchLabel(row)))}${cell('안전화',value('shoes'))}</tr>`;
  }).join(''):`<tr><td class="empty" colspan="16">해당 조건의 신청이 없습니다.</td></tr>`;
  attachEditor();renderRecord();if(editing&&focused)focused.focus({preventScroll:true});updateSelection();}
-async function refresh(force=false){const sequence=++refreshId;try{const session=await api('session');if(sequence!==refreshId)return;const wasAdmin=admin;admin=session.reviewer;if(wasAdmin&&!admin){clearHistory();clearReviewer();closeRecord();notificationUI.close();selected.clear();if(editing)closeEditor();clearMail();}if(admin&&!wasAdmin){try{const name=sessionStorage.getItem('permit-reviewer-session')||'';if(name.length<=50)rememberReviewer(name);}catch(e){}}if(!admin)clearReviewer();const data=await api('requests',undefined,{force,reuse:true});if(sequence!==refreshId)return;rows=data;render();$('updated').textContent='목록 확인 '+new Date().toLocaleTimeString('ko-KR');$('loadError').textContent='';}catch(e){if(sequence!==refreshId)return;rows=[];render();$('loadError').textContent='목록을 불러오지 못했습니다. '+e.message;}}
+async function refresh(force=false){const sequence=++refreshId;try{const session=await api('session');if(sequence!==refreshId)return;const wasAdmin=admin;admin=session.reviewer;if(wasAdmin&&!admin){clearHistory();clearReviewer();closeRecord();notificationUI.close();selected.clear();if(editing)closeEditor();clearMail();}if(admin&&!wasAdmin){try{const name=sessionStorage.getItem('permit-reviewer-session')||'';if(name.length<=50)rememberReviewer(name);}catch(e){}}if(!admin)clearReviewer();const data=await api('requests',undefined,{force,reuse:true});if(sequence!==refreshId)return;const anchor=wasAdmin===admin?visibleRosterAnchor():null;rows=data;render();restoreRosterAnchor(anchor);$('updated').textContent='목록 확인 '+new Date().toLocaleTimeString('ko-KR');$('loadError').textContent='';}catch(e){if(sequence!==refreshId)return;rows=[];render();$('loadError').textContent='목록을 불러오지 못했습니다. '+e.message;}}
 function openEditor(item){
  if(!canEdit(item))return;if(!admin&&!actionActor([item])){toast($('adminError').textContent);return;}
  if(!editing){saveDraft();$('formHome').style.minHeight=$('formHome').getBoundingClientRect().height+'px';}detailId=item.id;editing={...item};setPeople([item]);$('recordDetails').hidden=true;$('recordActions').hidden=true;$('recordReviewerBar').hidden=!admin;$('recordReviewer').value=$('reviewer').value;
@@ -309,7 +341,7 @@ function openEditor(item){
 function closeEditor(){
  $('formHome').append($('requestPanel'));$('formHome').style.minHeight='';$('requestPanel').classList.remove('inline-editor');editing=null;detailId='';$('recordDialog').close();$('recordDetails').hidden=false;$('recordActions').hidden=false;$('recordDetails').innerHTML='';$('recordActions').innerHTML='';$('recordError').textContent='';
  notificationSequence++;notificationChecking=false;if(pendingNotificationQueue)void notifySubmitted();else{$('notificationResult').hidden=true;$('retryNotifications').hidden=true;$('notificationManual').hidden=true;}
- $('formTitle').textContent='방문자 입력';$('submit').textContent='신청하기 →';$('cancelEdit').hidden=true;$('formError').textContent='';restoreDraft();
+ $('formTitle').textContent='방문자 입력';$('submit').textContent='신청하기 →';$('cancelEdit').hidden=true;$('formError').textContent='';restoreDraft();renderEntryVisibility();
 }
 function chosen(){return [...selected.values()].map(row=>({...row}));}
 function clearMail(){$('mailDialog').close();$('mailBody').value='';$('mailPreview').innerHTML='';$('plainMail').open=false;mailDocument=null;$('mailRecipient').textContent='';mailItems=[];}

@@ -164,7 +164,7 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
 
 /* Two-tier approval header, with all desktop columns sharing the panel width. */
 @media(min-width:721px){
- .table-wrap table.roster-table{table-layout:fixed;min-width:1180px}
+ .table-wrap table.roster-table{table-layout:fixed;min-width:0}
  .table-wrap table.roster-table th,.table-wrap table.roster-table td{width:auto;min-width:0;padding:12px 5px;font-size:13px;overflow-wrap:anywhere}
  .table-wrap table.roster-table th{font-size:13px}
  .roster-table .roster-date-full{font-size:12px}
@@ -490,8 +490,17 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
 .history-status{margin-top:5px;color:#315848}
 
 @media(min-width:721px){
- .roster-scroll{max-height:min(70vh,720px);overflow:auto}
- .roster-scroll .roster-table thead{position:sticky;top:0;z-index:2;box-shadow:0 1px #c9d8cf}
+ .roster-scroll{overflow:visible}
+ .roster-scroll .roster-table{border-collapse:separate;border-spacing:0;border-top:1px solid #d5dfd8;border-left:1px solid #d5dfd8}
+ .roster-scroll .roster-table th,.roster-scroll .roster-table td{border-top:0;border-left:0}
+ .roster-scroll .roster-table thead{position:sticky;top:0;z-index:2;background:#e9eeeb;box-shadow:0 1px #c9d8cf}
+ .roster-scroll [data-record] :is(button,input){scroll-margin-top:120px}
+}
+@media(min-width:721px) and (max-width:1100px){
+ .table-wrap table.roster-table :is(th,td,.sort-button){font-size:11px;padding-inline:2px}
+ .roster-table .roster-date-full,.roster-table .roster-phone-full{white-space:normal;font-size:10px}
+ .table-wrap table.roster-table .number-choice{flex-direction:column;gap:2px}
+ .table-wrap table.roster-table .approval-record time{white-space:normal}
 }
 
 .visitor-identity{display:block;min-width:0}
@@ -502,3 +511,6 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
  .visitor-company-mobile{display:block;font-size:11px}
  .record-link .visitor-name{max-width:100%}
 }
+
+#entryToggle{min-height:40px;padding:7px 12px}
+#requestPanel:has(#entryContent[hidden]) .section-title{margin-bottom:0}

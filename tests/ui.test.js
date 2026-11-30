@@ -94,6 +94,22 @@ test('new submissions require two independent consents and offer a confirmed sta
   assert.equal(byId('privacyPolicyLink').getAttribute('href'),'/privacy.html');
  }finally{dom.window.close();}
 });
+test('visitor form can collapse without losing input and administrator editing opens it',async()=>{
+ const {dom,d,login,enter}=await setup();try{
+  const content=d.querySelector('#entryContent'),toggle=d.querySelector('#entryToggle');
+  assert.equal(content.hidden,false);
+  enter('purpose','임시 입력');
+  toggle.click();assert.equal(content.hidden,true);
+  toggle.click();assert.equal(content.hidden,false);
+  assert.equal(d.querySelector('#people [name=purpose]').value,'임시 입력');
+  await login();assert.equal(content.hidden,true);
+  d.querySelector('[data-details=one]').click();
+  d.querySelector('[data-edit=one]').click();
+  assert.equal(content.hidden,false);assert.equal(toggle.hidden,true);
+  d.querySelector('#cancelEdit').click();assert.equal(content.hidden,true);
+  toggle.click();assert.equal(d.querySelector('#people [name=purpose]').value,'임시 입력');
+ }finally{dom.window.close();}
+});
 test('numeric input autoformats, auto-saves and submits without manual draft commands',async()=>{
  const {dom,w,d,enter,calls,submit}=await setup();try{enter('purpose','테스트');enter('team','테스트팀');enter('name','가상방문자');assert.equal(enter('birth','19900123').value,'1990-01-23');assert.equal(enter('phone','01000000000').value,'010-0000-0000');await tick();assert.equal(JSON.parse(w.sessionStorage.getItem('permit-draft'))[0].birth,'1990-01-23');assert.match(d.querySelector('#draftStatus').textContent,/자동 임시저장됨/);assert.equal(d.querySelector('#privacyApplicantName').textContent,'가상방문자');assert.equal(d.querySelector('#authorLine').hidden,true);await submit();assert.equal(calls[0].data.author_name,'가상방문자');assert.equal(calls[0].data.items[0].phone,'010-0000-0000');assert.equal(w.sessionStorage.getItem('permit-draft'),null);assert.equal(d.querySelector('[name="name"]').value,'');assert.match(d.querySelector('#list').textContent,/미처리/);}finally{dom.window.close();}
 });
