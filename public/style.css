@@ -489,3 +489,8 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
 .history-table th[scope="row"] span,.history-entry span,.history-status{display:block}
 .history-entry+.history-entry{border-top:1px solid #e0ebe4;margin-top:5px;padding-top:5px}
 .history-status{margin-top:5px;color:#315848}
+
+@media(min-width:721px){
+ .roster-scroll{max-height:min(70vh,720px);overflow:auto}
+ .roster-scroll .roster-table thead{position:sticky;top:0;z-index:2;box-shadow:0 1px #c9d8cf}
+}
