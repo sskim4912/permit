@@ -463,3 +463,26 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
  .privacy-entry:has(#authorLine:not([hidden])) .privacy-modes input{width:15px;height:15px}
  .privacy-notice #authorName::placeholder{font-size:12px}
 }
+
+.save-receipt,.history-current{padding:10px 12px;border-radius:8px;background:#ecf6ed;color:#214e37}
+.save-receipt ul,#historyMatches{margin:5px 0 0;padding-left:20px;overflow-wrap:anywhere}
+.request-history{margin-top:12px;border:1px solid #d8e4dc;border-radius:8px;padding:10px}
+.request-history summary{cursor:pointer;font-weight:700}
+#historySearch{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin-top:10px}
+#historySearch label{min-width:min(160px,100%);max-width:100%}
+#historySearch button{min-height:44px}
+#historyMatches li{margin-bottom:5px}
+.history-table{overflow-x:auto}
+.history-table table{width:100%;min-width:470px;border-collapse:collapse}
+.history-table th,.history-table td{padding:8px;border:1px solid #d8e4dc;text-align:left}
+.history-table th{background:#edf5f0}
+.history-saved{color:#246342;font-weight:600}
+.history-failed{color:#965819;font-weight:600}
+@media(max-width:720px){
+ .history-table table{display:table}
+ .history-table thead{display:table-header-group}
+ .history-table tbody{display:table-row-group}
+ .history-table tr:not(.inline-editor-row){display:table-row}
+ .history-table td{display:table-cell}
+ .history-table td::before{display:none}
+}

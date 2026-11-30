@@ -1,3 +1,4 @@
+import {HISTORY_FIELDS,visitRange,editFailureReason} from './request-history.js';
 import {createRequestCache} from './request-cache.js';
 import {requestFastNotification} from './notification-trigger.js';
 import {validateTeams} from '../functions/lib/team-schema.js';
@@ -58,10 +59,21 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
   }
   const copyRef=(key,id)=>doc(db,'applicantCopies',key,'items',id);
   function mirror(writer,ref,record){if(record.owner_key)writer.set(copyRef(record.owner_key,ref.id),record);}
+  function writeHistory(writer,ref,kind,record,before=null,administrator=isAdmin()){
+    const previous=before?visitRange(before):[];
+    const dates=visitRange(record);
+    const changed=kind==='updated'?Object.keys(HISTORY_FIELDS).filter(key=>(before[key]??'')!==(record[key]??'')):[];
+    const actor=kind==='created'?record.author_name:administrator?record.reviewer:record.author_name;
+    writer.set(doc(db,'requestHistory',ref.id,'events',String(record.version)),{
+      kind,at:serverTimestamp(),actor,role:kind==='created'?'신청자':administrator?'관리자':'신청자',
+      version:record.version,dates,previous:kind==='updated'&&previous.some((date,index)=>date!==dates[index])?previous:[],changed
+    });
+  }
+  const eventTime=value=>value?.toDate?.().toISOString()||'';
   function erase(writer,ref,before,actor){
     writer.delete(ref);writer.delete(doc(db,'publicRequests',ref.id));
     if(before.owner_key)writer.delete(copyRef(before.owner_key,ref.id));
-    writer.set(doc(db,'requestDeletions',ref.id),{actor_name:actor,deleted_at:serverTimestamp(),author_name:before.author_name||'',owner_key:before.owner_key||'',version:before.version});
+    writer.set(doc(db,'requestDeletions',ref.id),{actor_name:actor,deleted_at:serverTimestamp(),author_name:before.author_name||'',owner_key:before.owner_key||'',version:before.version,visitor_name:before.name,dates:visitRange(before),role:isAdmin()?'관리자':'신청자'});
   }
   const requireAdmin=()=>{if(!isAdmin())throw Error('관리자 로그인이 필요합니다.');};
   let directoryCache=null;
@@ -92,6 +104,40 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
       if(data){const recipient=normalizeRecipients(data.recipient);await setDoc(ref,{recipient});return {recipient};}
       const snapshot=await getDoc(ref);return {recipient:snapshot.exists()?snapshot.data().recipient:ADMIN_EMAIL};
     }
+    if(path==='history-search'){
+      requireAdmin();
+      const term=String(data.term||'').trim().toLocaleLowerCase(),date=String(data.date||'');
+      if(!term&&!date)return [];
+      const [originals,deleted]=await Promise.all([
+        getDocs(collection(db,'requests')),getDocs(collection(db,'requestDeletions'))
+      ]);
+      return [...originals.docs.map(doc=>({id:doc.id,name:doc.data().name,dates:visitRange(doc.data()),status:doc.data().status,deleted:false})),
+        ...deleted.docs.map(doc=>({id:doc.id,name:doc.data().visitor_name||'',dates:doc.data().dates||[],status:'삭제됨',deleted:true}))]
+        .filter(row=>(!term||row.id.toLocaleLowerCase()===term||row.name.toLocaleLowerCase().includes(term))&&(!date||(row.dates[0]<=date&&date<=row.dates[1])))
+        .sort((a,b)=>(b.dates[0]||'').localeCompare(a.dates[0]||'')||a.id.localeCompare(b.id)).slice(0,50);
+    }
+    if(path==='history'){
+      requireAdmin();
+      const id=String(data.id||'');
+      if(!/^[A-Za-z0-9]{20}$/.test(id))throw Error('신청번호를 확인해 주세요.');
+      const [original,removed,history,adminFailures]=await Promise.all([
+        getDocFromServer(doc(db,'requests',id)),getDocFromServer(doc(db,'requestDeletions',id)),
+        getDocs(query(collection(db,'requestHistory',id,'events'))),
+        getDocs(collection(db,'requestHistory',id,'requestEditAttempts'))
+      ]);
+      const row=original.data(),deletion=removed.data(),key=row?.owner_key||deletion?.owner_key;
+      const ownerFailures=key?await getDocs(query(collection(db,'applicantCopies',key,'requestEditAttempts'),where('request_id','==',id))):null;
+      const events=history.docs.map(entry=>({...entry.data(),at:eventTime(entry.data().at)}));
+      if(row&&!events.some(event=>event.kind==='created'))events.push({kind:'created',at:eventTime(row.created),actor:row.author_name,role:'신청자',legacy:true});
+      if(row?.modified_at&&!events.some(event=>event.at===eventTime(row.modified_at)))events.push({kind:'updated',at:eventTime(row.modified_at),actor:row.modified_by,legacy:true});
+      if(row)for(const kind of APPROVAL_KEYS){
+        const stamp=row[kind];
+        if(stamp&&!events.some(event=>event.kind===kind))events.push({kind,at:eventTime(stamp.at),actor:stamp.by,legacy:true});
+      }
+      if(deletion)events.push({kind:'deleted',at:eventTime(deletion.deleted_at),actor:deletion.actor_name,role:deletion.role,dates:deletion.dates});
+      for(const failure of [...adminFailures.docs,...(ownerFailures?.docs||[])])events.push({kind:'failed',at:eventTime(failure.data().at),reason:failure.data().reason,role:failure.data().role||'신청자'});
+      return {id,name:row?.name||deletion?.visitor_name||'',status:row?.status||(deletion?'삭제됨':''),dates:row?visitRange(row):deletion?.dates||[],events:events.sort((a,b)=>a.at.localeCompare(b.at))};
+    }
     if(path==='requests'&&!data){
       const snapshot=await getDocs(isAdmin()?collection(db,'requests'):query(collection(db,'publicRequests'),where('privacy_version','==',1)));
       if(isAdmin()){
@@ -116,7 +162,7 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
       if(consent?.version!==1||consent.collection!==true||consent.seetec!==true||typeof consent.proxy!=='boolean')throw Error('개인정보 수집·이용 및 씨텍 제공 동의를 확인해 주세요.');
       const privacy_consent={version:1,collection:true,seetec:true,proxy:consent.proxy};
       const author_name=personName(data.author_name),owner_key=browserKey(true),items=data.items.map(payload),batch=writeBatch(db),ids=[],queue=items.every(item=>item.team_id)?doc(collection(db,'notificationQueue')):null;
-      for(const item of items){const ref=doc(collection(db,'requests'));ids.push(ref.id);const record={...item,...(queue?{notification_queue_id:queue.id}:{}),author_name,owner_key,privacy_consent,status:'승인 대기',reviewer:'',version:1,created:serverTimestamp()};batch.set(ref,record);batch.set(doc(db,'publicRequests',ref.id),summary(record));mirror(batch,ref,record);}
+      for(const item of items){const ref=doc(collection(db,'requests'));ids.push(ref.id);const record={...item,...(queue?{notification_queue_id:queue.id}:{}),author_name,owner_key,privacy_consent,status:'승인 대기',reviewer:'',version:1,created:serverTimestamp()};batch.set(ref,record);batch.set(doc(db,'publicRequests',ref.id),summary(record));mirror(batch,ref,record);writeHistory(batch,ref,'created',record);}
       let queue_id=null;if(queue){queue_id=queue.id;batch.set(queue,{ids,owner_key,status:'pending',created:serverTimestamp()});}
       await batch.commit();if(queue_id&&!emulator)void requestFastNotification({queue_id,request_id:ids[0],owner_key});return {count:items.length,ids,queue_id};
     }
@@ -129,7 +175,7 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
         if(actor!==before.author_name)throw Error('최초 작성자 이름과 일치해야 수정·삭제할 수 있습니다.');
         if(before.version!==data.version)throw Error('신청이 변경되었습니다. 새로고침 후 확인해 주세요.');
         const record={...before,...payload(data),modified_by:actor,modified_at:serverTimestamp(),version:before.version+1};
-        transaction.set(ref,record);transaction.set(doc(db,'publicRequests',ref.id),summary(record));mirror(transaction,ref,record);
+        transaction.set(ref,record);transaction.set(doc(db,'publicRequests',ref.id),summary(record));mirror(transaction,ref,record);writeHistory(transaction,ref,'updated',record,before,false);
       });return {};
     }
     if(path==='owner-delete'){
@@ -157,7 +203,7 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
         const record={...before,[data.stage]:{by:actor,at:serverTimestamp()},modified_by:actor,modified_at:serverTimestamp(),version:before.version+1};
         if(administrator)record.reviewer=actor;
         if(data.stage==='final_approved')record.status='승인 완료';
-        transaction.set(reference,record);transaction.set(doc(db,'publicRequests',reference.id),summary(record));mirror(transaction,reference,record);
+        transaction.set(reference,record);transaction.set(doc(db,'publicRequests',reference.id),summary(record));mirror(transaction,reference,record);writeHistory(transaction,reference,data.stage,record,before,administrator);
       });return {};
     }
     if(path==='bulk'){
@@ -179,7 +225,7 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
           const record={...before,reviewer,version:before.version+1};
           if(data.action==='approve'){record.status='승인 완료';if(before.status!=='승인 완료'&&!before.final_approved)record.final_approved={by:reviewer,at:serverTimestamp()};}
           if(data.action==='delivered')record.delivery_at=serverTimestamp();
-          transaction.set(reference,record);transaction.set(publicRef,summary(record));mirror(transaction,reference,record);
+          transaction.set(reference,record);transaction.set(publicRef,summary(record));mirror(transaction,reference,record);if(data.action==='delivered'||record.final_approved!==before.final_approved)writeHistory(transaction,reference,data.action==='approve'?'final_approved':'delivered',record,before);
         }
       });return {count:data.items.length};
     }
@@ -193,12 +239,24 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
         if(data.action==='delete'){erase(transaction,ref,snapshot.data(),reviewer);return;}
         if(!stages.includes(data.status))throw Error('상태를 확인해 주세요.');
         const record={...snapshot.data(),...payload(data),status:data.status,reviewer,modified_by:reviewer,modified_at:serverTimestamp(),version:data.version+1,created:snapshot.data().created};
-        transaction.set(ref,record);transaction.set(publicRef,summary(record));mirror(transaction,ref,record);
+        transaction.set(ref,record);transaction.set(publicRef,summary(record));mirror(transaction,ref,record);writeHistory(transaction,ref,'updated',record,snapshot.data());
       });return {};
     }
     throw Error('지원하지 않는 요청입니다.');
   }catch(error){
     if(path==='directory')directoryCache=null;
+    if(path==='owner-update'){
+      const reason=editFailureReason(error),key=browserKey(),id=String(data.id||'');
+      if(reason&&key&&/^[A-Za-z0-9]{20}$/.test(id)){
+        void setDoc(doc(collection(db,'applicantCopies',key,'requestEditAttempts')),{request_id:id,reason,at:serverTimestamp()}).catch(()=>{});
+      }
+    }
+    if(path==='update'){
+      const reason=editFailureReason(error),id=String(data.id||'');
+      if(reason&&isAdmin()&&/^[A-Za-z0-9]{20}$/.test(id)){
+        void setDoc(doc(collection(db,'requestHistory',id,'requestEditAttempts')),{request_id:id,reason,role:'관리자',at:serverTimestamp()}).catch(()=>{});
+      }
+    }
     const messages={'auth/invalid-credential':'비밀번호가 맞지 않습니다.','auth/wrong-password':'비밀번호가 맞지 않습니다.','auth/user-not-found':'관리자 계정이 등록되지 않았습니다.','auth/too-many-requests':'로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.','auth/network-request-failed':'네트워크 연결을 확인해 주세요.','permission-denied':'접근 권한이 없습니다. Firestore 규칙과 관리자 계정을 확인해 주세요.','unavailable':'서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'};
     const failure=Error(messages[error.code]||error.message);failure.code=error.code;throw failure;
   }}

@@ -299,3 +299,27 @@ test('UI cache confirms targeted saves, manual refresh observes other clients, a
   await owner.api('owner-delete',{items:[row],reviewer:'캐시검증자'});assert.ok(!(await read()).some(r=>r.id===row.id));
  }finally{await deleteApp(owner.app);}
 });
+
+test('administrator history tracks saved dates, failed attempts and deleted requests without opening public access',async()=>{
+ const owner=createPermitAPI({config:{apiKey:'demo-key',projectId:project},emulator:true,name:'history-owner',ownerKey:'f'.repeat(64)});
+ try{
+  const {ids:[id]}=await owner.api('requests',{privacy_consent:consent,author_name:'이력 신청자',items:[{...item,name:'이력 방문자'}]});
+  await owner.api('owner-update',{...item,id,version:1,reviewer:'이력 신청자',visit_date:'2026-10-22'});
+  await assert.rejects(()=>owner.api('owner-update',{...item,id,version:1,reviewer:'이력 신청자'}),/변경/);
+  await assert.rejects(()=>outsider.api('history',{id}),/관리자/);
+  const publicDb=env.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(publicDb,'requestHistory',id,'events','1')));
+  await service.api('login',{password:'test-only-password'});
+  let result=await service.api('history',{id});
+  for(let attempt=0;attempt<10&&!result.events.some(event=>event.kind==='failed');attempt++){
+   await new Promise(resolve=>setTimeout(resolve,30));result=await service.api('history',{id});
+  }
+  assert.deepEqual(result.events.map(event=>event.kind),['created','updated','failed']);
+  assert.deepEqual(result.events[1].previous,['2026-10-15','2026-10-15']);
+  assert.deepEqual(result.dates,['2026-10-22','2026-10-22']);
+  await owner.api('owner-delete',{items:[{id,version:2}]});
+  result=await service.api('history',{id});
+  assert.equal(result.status,'삭제됨');assert.equal(result.events.at(-1).kind,'deleted');
+  assert.ok((await service.api('history-search',{term:'이력 방문자',date:'2026-10-22'})).some(row=>row.id===id&&row.deleted));
+ }finally{await service.api('logout',{});await deleteApp(owner.app);}
+});
