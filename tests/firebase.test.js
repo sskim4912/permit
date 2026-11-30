@@ -172,10 +172,11 @@ test('browser-owned batch deletion derives each original author without a second
 test('public roster masks birth on server and administrator safely upgrades legacy summaries',async()=>{
  const config={apiKey:'demo-key',projectId:project},owner=createPermitAPI({config,emulator:true,name:'projection-owner',ownerKey:'d'.repeat(64)});
  try{
-  await owner.api('requests',{privacy_consent:consent,author_name:'공개검증 작성자',items:[{...item,name:'공개검증',phone:'010-0000-1234',plate:'테스트0001',birth:'2001-02-03'}]});
+  await owner.api('requests',{privacy_consent:consent,author_name:'공개검증 작성자',items:[{...item,name:'공개검증',company:'가나다',phone:'010-0000-1234',plate:'테스트0001',birth:'2001-02-03'}]});
   let mine=(await owner.api('requests')).find(r=>r.own);assert.equal(mine.birth,'2001-02-03');
-  let pubRow=(await outsider.api('requests')).find(r=>r.id===mine.id);assert.equal(pubRow.birth_mask,'20**-**-**');assert.equal(pubRow.birth,undefined);assert.equal(pubRow.name,'공개검*');assert.equal(pubRow.phone,'010-0000-****');assert.equal(pubRow.owner_key,undefined);
+  let pubRow=(await outsider.api('requests')).find(r=>r.id===mine.id);assert.equal(pubRow.birth_mask,'20**-**-**');assert.equal(pubRow.birth,undefined);assert.equal(pubRow.name,'공개검*');assert.equal(pubRow.phone,'010-0000-****');assert.equal(pubRow.owner_key,undefined);assert.equal(pubRow.company_mask,'가**');assert.equal(pubRow.company,undefined);
   const adminDb=env.authenticatedContext(ADMIN_UID).firestore(),ref=doc(adminDb,'publicRequests',mine.id),original=(await getDoc(doc(adminDb,'requests',mine.id))).data();
+  await assertFails(setDoc(ref,{...pub(original),company_mask:original.company}));await assertFails(setDoc(ref,{...pub(original),company:original.company}));
   await assertFails(setDoc(ref,{...pub(original),birth:original.birth}));await assertFails(setDoc(ref,{...pub(original),birth_mask:original.birth}));await assertFails(setDoc(ref,{...pub(original),owner_key:original.owner_key}));
   const legacy=Object.fromEntries(['visit_date','visit_end_date','purpose','team','status','reviewer','version','created'].filter(k=>k in original).map(k=>[k,original[k]]));
   await env.withSecurityRulesDisabled(context=>setDoc(doc(context.firestore(),'publicRequests',mine.id),legacy));await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'publicRequests',mine.id)));await service.api('login',{password:'test-only-password'});await service.api('requests');await service.api('requests');

@@ -6,13 +6,15 @@ import {publicTeam} from '../src/privacy-mask.js';
 
 const projectId='permit-daesan-461e8';
 const db=getFirestore(initializeApp({projectId}));
-const migration=db.doc('settings/publicPrivacyMigration');
+const initialMigration=db.doc('settings/publicPrivacyMigration');
+const migration=db.doc('settings/publicCompanyMaskMigration');
 if((await migration.get()).exists){
-  console.log('Masked public data already migrated');
+  console.log('Masked public company names already migrated');
   process.exit(0);
 }
+const initialComplete=(await initialMigration.get()).exists;
 const meta=db.doc('settings/contactDirectory');
-await db.runTransaction(async tx=>{
+if(!initialComplete)await db.runTransaction(async tx=>{
   const directory=await tx.get(meta);
   const privateTeams=await tx.get(db.collection('contactTeams'));
   const publicTeams=await tx.get(db.collection('publicContactTeams'));
@@ -35,5 +37,6 @@ for await(const original of db.collection('requests').select().stream()){
   });
   if(updated)migrated++;
 }
+if(!initialComplete)await initialMigration.set({completed_at:FieldValue.serverTimestamp()});
 await migration.set({completed_at:FieldValue.serverTimestamp()});
 console.log('Masked public request records:',migrated);

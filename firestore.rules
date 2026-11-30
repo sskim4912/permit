@@ -35,7 +35,17 @@ service cloud.firestore {
     function maskLastFour(value) { return value.replace('(?s).{1,4}$', '****'); }
     function publicStamp(stamp) { return stamp == null ? null : {'by':maskName(stamp.by),'at':stamp.at}; }
     function rosterData(d) { return ('visit_end_date' in d) ? {'privacy_version':1,'visit_date':d.visit_date,'purpose':d.purpose,'team':d.team,'status':d.status,'reviewer':maskName(d.reviewer),'version':d.version,'created':d.created,'name':maskName(d.name),'phone':maskLastFour(d.phone),'plate':maskLastFour(d.plate),'vehicle_type':d.vehicle_type,'vehicle_name':d.vehicle_name,'role':d.role,'shoes':d.shoes,'gate':d.gate,'lunch':d.get('lunch',''),'gaisu_requested':publicStamp(d.get('gaisu_requested',null)),'gaisu_approved':publicStamp(d.get('gaisu_approved',null)),'final_approved':publicStamp(d.get('final_approved',null)),'birth_mask':(d.birth.matches('^19.*')?'19**-**-**':d.birth.matches('^20.*')?'20**-**-**':'****-**-**'),'visit_end_date':d.visit_end_date} : {'privacy_version':1,'visit_date':d.visit_date,'purpose':d.purpose,'team':d.team,'status':d.status,'reviewer':maskName(d.reviewer),'version':d.version,'created':d.created,'name':maskName(d.name),'phone':maskLastFour(d.phone),'plate':maskLastFour(d.plate),'vehicle_type':d.vehicle_type,'vehicle_name':d.vehicle_name,'role':d.role,'shoes':d.shoes,'gate':d.gate,'lunch':d.get('lunch',''),'gaisu_requested':publicStamp(d.get('gaisu_requested',null)),'gaisu_approved':publicStamp(d.get('gaisu_approved',null)),'final_approved':publicStamp(d.get('final_approved',null)),'birth_mask':(d.birth.matches('^19.*')?'19**-**-**':d.birth.matches('^20.*')?'20**-**-**':'****-**-**')}; }
-    function matchesPublic(d,p) { return p == rosterData(d); }
+    function maskCompany(value) {
+      let hidden = int((value.size() + 1) / 2);
+      let visible = value.size() - hidden;
+      return value.replace('(?s).{' + string(hidden) + '}$', '')
+        + value.replace('(?s)^.{' + string(visible) + '}', '').replace('(?s).', '*');
+    }
+    function matchesPublic(d,p) {
+      let difference = p.diff(rosterData(d)).affectedKeys();
+      return difference.size() == 0 || (difference.hasOnly(['company_mask'])
+        && p.company_mask == maskCompany(d.get('company','')));
+    }
     // A public write separately verifies every projected field against the original.
     function hasCurrentPublic(id, version) {
       let projection = getAfter(/databases/$(database)/documents/publicRequests/$(id)).data;

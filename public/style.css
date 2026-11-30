@@ -271,10 +271,10 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
  .table-wrap .roster-table tr[data-record]>td{grid-row:1;padding:0;min-width:0;text-align:center;font-size:12px;line-height:1.4}
  .table-wrap .roster-table tr[data-record]>td::before{color:#536b5e;font-size:11px;margin-bottom:2px;font-weight:400}
  .table-wrap .roster-table tr[data-record]>.number-cell{grid-column:1;font-variant-numeric:tabular-nums}
- .table-wrap .roster-table td:is(.number-cell,[data-label="이름 · 소속 회사"],[data-label="휴대전화번호"])::before{display:none}
+ .table-wrap .roster-table td:is(.number-cell,[data-label="이름"],[data-label="휴대전화번호"])::before{display:none}
  .table-wrap .roster-table .number-choice{gap:4px;min-height:0}
  .table-wrap .roster-table .number-choice input{width:18px;height:18px}
- .table-wrap .roster-table td[data-label="이름 · 소속 회사"]{grid-column:2/-1}
+ .table-wrap .roster-table td[data-label="이름"]{grid-column:2/-1}
  .table-wrap .roster-table td[data-label="출입날짜"]{grid-column:1/3;font-variant-numeric:tabular-nums}
  .table-wrap .roster-table td[data-label="출입날짜"]::before{content:'날짜'}
  .table-wrap .roster-table td[data-label="출입위치"]{grid-column:3}
@@ -289,7 +289,7 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
   align-self:stretch;
   border-block:1px solid #d8e4dc;
  }
- .table-wrap .roster-table tr[data-record]>td:not(.approval-cell,.number-cell,[data-label="출입날짜"],[data-label="이름 · 소속 회사"],[data-label="휴대전화번호"],[data-label="출입위치"]){display:none}
+ .table-wrap .roster-table tr[data-record]>td:not(.approval-cell,.number-cell,[data-label="출입날짜"],[data-label="이름"],[data-label="휴대전화번호"],[data-label="출입위치"]){display:none}
  .table-wrap .roster-table tr[data-record]>td.approval-cell{
   grid-row:3;
   padding:4px 2px;
@@ -494,9 +494,11 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
  .roster-scroll .roster-table thead{position:sticky;top:0;z-index:2;box-shadow:0 1px #c9d8cf}
 }
 
-.visitor-identity{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:1px 5px;min-width:0}
-.visitor-company{min-width:0;color:#536b5e;font-size:11px;overflow-wrap:anywhere}
+.visitor-identity{display:block;min-width:0}
+.visitor-company{color:#536b5e;font-size:12px;overflow-wrap:anywhere}
+.visitor-company-mobile{display:none}
+.roster-phone-full{white-space:nowrap;font-variant-numeric:tabular-nums}
 @media(max-width:720px){
- .visitor-identity{justify-content:flex-start}
+ .visitor-company-mobile{display:block;font-size:11px}
  .record-link .visitor-name{max-width:100%}
 }
