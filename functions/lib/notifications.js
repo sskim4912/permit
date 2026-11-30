@@ -34,6 +34,11 @@ export async function sendTask(task,config,{fetchImpl=fetch,deliveryKey}={}){
   if(Buffer.byteLength(task.text,'utf8')>90)throw new DeliveryError('단문 문자 길이를 초과했습니다. 발송 내용을 확인해 주세요.',{retryable:false});
   const date=new Date().toISOString(),salt=randomBytes(16).toString('hex'),signature=createHmac('sha256',config.solapi.apiSecret).update(date+salt).digest('hex');
   url='https://api.solapi.com/messages/v4/send-many/detail';headers={Authorization:`HMAC-SHA256 apiKey=${config.solapi.apiKey}, date=${date}, salt=${salt}, signature=${signature}`};body={messages:[{to:task.to,from:config.solapi.from.replace(/\D/g,''),text:task.text,type:'SMS'}]};
+ }else if(task.channel==='email'&&config.brevo){
+  const mail=config.brevo;
+  url='https://api.brevo.com/v3/smtp/email';
+  headers={'api-key':mail.apiKey};
+  body={sender:{email:mail.sender,name:'Aurora Project 출입관리'},to:[{email:task.to}],subject:task.subject,textContent:task.text};
  }else{
   const mail=config.microsoft365;
   if(!mail?.tenantId||!mail?.clientId||!mail?.clientSecret||!mail?.sender)throw new DeliveryError('Microsoft 365 발송 계정과 앱 권한 설정이 필요합니다.');
@@ -48,8 +53,12 @@ export async function sendTask(task,config,{fetchImpl=fetch,deliveryKey}={}){
  }
  let response;try{response=await fetchImpl(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});}catch(e){throw new DeliveryError('발송 서버 응답을 확인하지 못했습니다.'+' 중복 방지를 위해 발송 내역 확인이 필요합니다.',{uncertain:true,retryable:false});}
  if(!response.ok)throw new DeliveryError(`발송 서비스 오류 (HTTP ${response.status}). 관리자에게 발신 설정을 확인해 주세요.`,{uncertain:response.status>=500,retryable:response.status<500});
- if(task.channel==='email')return response.headers?.get('request-id')||deliveryKey;
+ if(task.channel==='email'&&!config.brevo)return response.headers?.get('request-id')||deliveryKey;
  let data;try{data=await response.json();}catch(e){throw new DeliveryError('발송 접수 결과를 확인하지 못했습니다.',{uncertain:true,retryable:false});}
+ if(task.channel==='email'&&config.brevo){
+  if(typeof data.messageId!=='string'||!data.messageId)throw new DeliveryError('이메일 접수번호를 확인하지 못했습니다.',{uncertain:true,retryable:false});
+  return data.messageId;
+ }
  if(task.channel==='sms'){
   if(data.failedMessageList?.length||data.groupInfo?.count?.registeredFailed>0)throw new DeliveryError('솔라피에서 문자 접수를 거절했습니다. 발신번호·수신번호·잔액을 확인해 주세요.');
   if(!data.groupInfo?._id)throw new DeliveryError('솔라피 접수번호를 확인하지 못했습니다. 발송 내역 확인이 필요합니다.',{uncertain:true,retryable:false});
@@ -63,7 +72,7 @@ export async function dispatchTasks({id,tasks,send,save}){
   const task=tasks[i];if(task.status==='sent'||task.status==='unknown'||(task.status==='failed'&&!task.retryable))continue;
   if(task.status==='sending'){Object.assign(task,{status:'unknown',retryable:false,message:'이전 발송 결과가 확정되지 않았습니다. 발송 내역 확인이 필요합니다.'});await persist();continue;}
   Object.assign(task,{status:'sending',retryable:false});await persist();
-  try{const providerId=await send(task,`${id}-${task.id}`);Object.assign(task,{status:'sent',message:'발송 요청이 접수되었습니다.',retryable:false,providerId});}
+  try{const providerId=await send(task,`${id}-${task.id}`);Object.assign(task,{status:'sent',message:'발송 요청이 접수되었습니다.',retryable:false,providerId,...(task.channel==='sms'?{delivery_status:'pending'}:{})});}
   catch(e){Object.assign(task,{status:e.uncertain?'unknown':'failed',message:e instanceof DeliveryError?e.message:'발송 처리 오류입니다. 관리자 확인이 필요합니다.',retryable:e instanceof DeliveryError?e.retryable:false});}
   await persist();
  }}await Promise.all([worker(),worker()]);return publicResults(tasks);

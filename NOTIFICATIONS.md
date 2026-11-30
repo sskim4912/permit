@@ -30,6 +30,19 @@ Google Cloud 결제 계정, Cloud Functions, Secret Manager를 사용하지 않�
 
 실제 키와 비밀값은 채팅·소스·스크린샷에 공개하지 마세요. 기존 Secret을 그대로 사용하므로 다시 발급할 필요가 없습니다. 솔라피 발신번호 인증과 LMS 잔액이 필요합니다.
 
+## Brevo 자동 이메일 연결
+
+Brevo에서 발신 주소를 등록하고 필요한 발신 도메인 인증을 완료합니다. API 키를 만든 뒤 GitHub의 기존 `PERMIT_NOTIFICATION_CONFIG` JSON에 `solapi` 설정을 유지하고 다음 `brevo` 항목을 추가합니다.
+
+```json
+"brevo": {
+  "apiKey": "Brevo API 키",
+  "sender": "Brevo에서 인증된 발신 이메일"
+}
+```
+
+설정 후 새 신청은 요청팀 담당자 이메일로 SMS와 동일한 일반 텍스트 본문을 보냅니다. 메일 서비스가 발송 요청을 수락한 경우 화면에 이메일 접수가 표시됩니다. 발송 작업을 이미 시작한 신청의 수신 대상이나 기존 접수 결과는 변경되지 않습니다.
+
 ## 예약 작업
 
 워크플로 파일은 `.github/workflows/notify-queue.yml`입니다. GitHub 예약 실행은 기본 브랜치에서만 동작하므로 `main`에도 동일 파일을 배치합니다. 작업은 실제 서비스 코드가 있는 `permit-firebase-setup` 브랜치를 체크아웃합니다.

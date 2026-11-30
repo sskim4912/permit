@@ -38,3 +38,21 @@ test('SOLAPI sends SMS without LMS subject and rejects oversized legacy messages
  assert.equal(payload.messages[0].type,'SMS');assert.equal(payload.messages[0].text,task.text);assert.ok(!('subject' in payload.messages[0]));
  await assert.rejects(()=>sendTask({...task,text:'가'.repeat(31)},config(),{fetchImpl:async()=>{assert.fail('oversized SMS must not reach provider');}}),e=>e instanceof DeliveryError&&!e.retryable&&!e.uncertain);
 });
+
+test('Brevo receives the same plain text as SMS and returns the accepted message ID',async()=>{
+ const {validateNotificationConfig,enabledChannels}=await import('../lib/config.js');
+ const tasks=buildPlan(records.slice(0,1),defaultTeams);
+ const task=tasks.find(item=>item.channel==='email'),sms=tasks.find(item=>item.channel==='sms');
+ const settings=validateNotificationConfig({solapi:config().solapi,brevo:{apiKey:'test-brevo-key',sender:'permit@example.com'}});
+ assert.deepEqual(enabledChannels(settings),['sms','email']);
+ const result=await sendTask(task,settings,{fetchImpl:async(url,options)=>{
+  assert.equal(url,'https://api.brevo.com/v3/smtp/email');
+  assert.equal(options.headers['api-key'],'test-brevo-key');
+  const body=JSON.parse(options.body);
+  assert.equal(body.textContent,sms.text);
+  assert.equal(body.htmlContent,undefined);
+  assert.equal(body.to[0].email,task.to);
+  return {ok:true,status:201,json:async()=>({messageId:'brevo-message-test'})};
+ }});
+ assert.equal(result,'brevo-message-test');
+});

@@ -514,3 +514,5 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
 
 #entryToggle{min-height:40px;padding:7px 12px}
 #requestPanel:has(#entryContent[hidden]) .section-title{margin-bottom:0}
+
+#notificationResult{white-space:pre-line}
