@@ -304,7 +304,7 @@ test('administrator history tracks saved dates, failed attempts and deleted requ
  const owner=createPermitAPI({config:{apiKey:'demo-key',projectId:project},emulator:true,name:'history-owner',ownerKey:'f'.repeat(64)});
  try{
   const {ids:[id]}=await owner.api('requests',{privacy_consent:consent,author_name:'이력 신청자',items:[{...item,name:'이력 방문자'}]});
-  await owner.api('owner-update',{...item,id,version:1,reviewer:'이력 신청자',visit_date:'2026-10-22'});
+  await owner.api('owner-update',{...item,id,name:'이력 방문자',version:1,reviewer:'이력 신청자',visit_date:'2026-10-22'});
   await assert.rejects(()=>owner.api('owner-update',{...item,id,version:1,reviewer:'이력 신청자'}),/변경/);
   await assert.rejects(()=>outsider.api('history',{id}),/관리자/);
   const publicDb=env.unauthenticatedContext().firestore();
