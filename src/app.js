@@ -168,7 +168,7 @@ function clearHistory(){
  clearTimeout(historyInputTimer);
  $('requestHistoryPanel').open=false;
  $('historySearch').reset();
- for(const id of ['historyMessage','historyMatches','historyCurrent','historyEvents'])$(id).textContent='';
+ for(const id of ['historyMessage','historyEvents'])$(id).textContent='';
  $('historyDetail').hidden=true;
 }
 function receipt(title,records){
@@ -186,37 +186,64 @@ function historyDescription(event){
  const changed=(event.changed||[]).filter(key=>!previous||!['visit_date','visit_end_date'].includes(key)).map(key=>HISTORY_FIELDS[key]).filter(Boolean);
  return [previous?'방문일 '+previous+' → '+dates:dates?'방문일 '+dates:'',changed.length?'변경 항목: '+changed.join(', '):''].filter(Boolean).join(' · ')||'—';
 }
-async function showHistory(id){
- const sequence=++historySequence;
- for(const button of $('historyMatches').querySelectorAll('button')){
-  if(button.dataset.historyId===id)button.setAttribute('aria-current','true');
-  else button.removeAttribute('aria-current');
- }
- $('historyDetail').hidden=true;$('historyMessage').textContent='처리 이력을 불러오는 중입니다.';
- try{
-  const result=await api('history',{id});
-  if(!admin||sequence!==historySequence)return;
-  if(!result.status&&!result.events.length){$('historyMessage').textContent='선택한 방문 건의 기록이 없습니다.';return;}
-  $('historyCurrent').textContent=[result.name,result.status,historyDates(result.dates)&&'방문일 '+historyDates(result.dates),result.applicant&&'신청자 '+result.applicant,result.approver&&'최종 승인자 '+result.approver].filter(Boolean).join(' · ');
-  $('historyEvents').innerHTML=result.events.map(event=>`<tr><td>${esc(event.at?historyClock.format(new Date(event.at)):'—')}</td><td class="${['failed','approval_failed'].includes(event.kind)?'history-failed':'history-saved'}">${esc(HISTORY_RESULTS[event.kind]||event.kind)}</td><td>${esc([event.role,event.actor].filter(Boolean).join(' · ')||'—')}</td><td>${esc(historyDescription(event))}</td></tr>`).join('');
-  $('historyMessage').textContent='';$('historyDetail').hidden=false;
- }catch(error){if(admin&&sequence===historySequence)$('historyMessage').textContent=error.message;}
+const historySteps=[
+ ['created'],['updated','failed'],['gaisu_requested'],['gaisu_approved'],
+ ['final_approved','approval_failed','delivered','deleted']
+];
+function historyEntry(event){
+ const failed=['failed','approval_failed'].includes(event.kind);
+ const actor=[event.role,event.actor].filter(Boolean).join(' · ');
+ const when=event.at?historyClock.format(new Date(event.at)):'';
+ const description=event.legacy?'기존 기록':historyDescription(event);
+ return `<div class="history-entry"><strong class="${failed?'history-failed':'history-saved'}">${esc(HISTORY_RESULTS[event.kind]||event.kind)}</strong>${actor||when?`<span>${esc([actor,when].filter(Boolean).join(' · '))}</span>`:''}${description!=='—'?`<span>${esc(description)}</span>`:''}</div>`;
+}
+function historyRow(row,events=null,unavailable=false){
+ const heading=`<th scope="row"><strong>${esc(row.name||'이름 기록 없음')}</strong><span>${esc(historyDates(row.dates)||'방문일 기록 없음')}</span></th>`;
+ const cells=historySteps.map((kinds,index)=>{
+  const entries=(events||[]).filter(event=>kinds.includes(event.kind)).map(historyEntry);
+  if(index===0&&row.applicant&&!(events||[]).some(event=>event.kind==='created'&&event.actor))entries.push(`<span>신청자 ${esc(row.applicant)}</span>`);
+  if(index===4){
+   if(row.approver&&!(events||[]).some(event=>event.kind==='final_approved'&&event.actor))entries.push(`<span>최종 승인자 ${esc(row.approver)}</span>`);
+   if(row.status)entries.push(`<strong class="history-status">${esc(row.status)}</strong>`);
+  }
+  return `<td>${entries.join('')||'<span class="muted">—</span>'}</td>`;
+ });
+ if(events===null)cells[1]=`<td class="${unavailable?'history-failed':'muted'}">${unavailable?'이력 조회 실패':'이력 불러오는 중'}</td>`;
+ return heading+cells.join('');
 }
 let historyInputTimer;
 async function searchHistory(reuse=false){
  if(!admin)return;
  clearTimeout(historyInputTimer);
  const term=$('historyTerm').value.trim(),actor=$('historyActor').value.trim();
- $('historyMatches').textContent='';$('historyDetail').hidden=true;
+ $('historyEvents').textContent='';$('historyDetail').hidden=true;
  const sequence=++historySequence;
  if(!term&&!actor){$('historyMessage').textContent='방문자, 신청자 또는 처리자 이름을 입력해 주세요.';return;}
  $('historyMessage').textContent='방문 이력을 찾는 중입니다.';
  try{
   const matches=await api('history-search',{term,actor,reuse});
   if(!admin||sequence!==historySequence)return;
-  $('historyMessage').textContent=matches.length?'최신 방문일 순으로 최대 50건을 표시합니다.':'조건에 맞는 방문 이력이 없습니다.';
-  $('historyMatches').innerHTML=matches.map(row=>`<li><button type="button" class="outline" data-history-id="${esc(row.id)}"><strong>${esc(historyDates(row.dates)||'기존 기록')}${row.status?` · ${esc(row.status)}`:''}</strong><span>${esc([row.name,row.applicant&&'신청자 '+row.applicant,row.approver&&'최종 승인자 '+row.approver].filter(Boolean).join(' · '))}</span></button></li>`).join('');
-  if(matches.length)await showHistory(matches[0].id);
+  if(!matches.length){$('historyMessage').textContent='조건에 맞는 방문 이력이 없습니다.';return;}
+  $('historyEvents').innerHTML=matches.map(row=>`<tr>${historyRow(row)}</tr>`).join('');
+  const tableRows=[...$('historyEvents').rows];
+  $('historyDetail').hidden=false;
+  $('historyMessage').textContent='최신 방문일 순으로 처리 이력을 불러오는 중입니다.';
+  let failed=0;
+  for(let start=0;start<matches.length;start+=5){
+   if(!admin||sequence!==historySequence)return;
+   await Promise.all(matches.slice(start,start+5).map(async(row,index)=>{
+    const tableRow=tableRows[start+index];
+    try{
+     const result=await api('history',{id:row.id});
+     if(admin&&sequence===historySequence)tableRow.innerHTML=historyRow({...row,...result},result.events);
+    }catch(error){
+     if(admin&&sequence===historySequence){failed++;tableRow.innerHTML=historyRow(row,null,true);}
+    }
+   }));
+  }
+  if(admin&&sequence===historySequence)$('historyMessage').textContent=failed
+   ? `일부 이력(${failed}건)을 불러오지 못했습니다. 조회를 다시 눌러 주세요.`
+   : `최신 방문일 순 · ${matches.length}건 표시${matches.length===50?' (최대 50건)':''}`;
  }catch(error){if(admin&&sequence===historySequence)$('historyMessage').textContent=error.message;}
 }
 $('historySearch').onsubmit=event=>{event.preventDefault();void searchHistory();};
@@ -225,10 +252,6 @@ for(const id of ['historyTerm','historyActor'])$(id).addEventListener('input',ev
  historySequence++;
  if(!event.isComposing)historyInputTimer=setTimeout(()=>searchHistory(true),450);
 });
-$('historyMatches').onclick=event=>{
- const match=event.target.closest('[data-history-id]');
- if(admin&&match)void showHistory(match.dataset.historyId);
-};
 function closeRecord(){if(editing)closeEditor();detailId='';$('recordDialog').close();$('recordDetails').innerHTML='';$('recordActions').innerHTML='';$('recordError').textContent='';}
 function renderRecord(){
  if(!detailId||editing)return;const row=rows.find(r=>r.id===detailId);if(!row){closeRecord();return;}
