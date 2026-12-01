@@ -331,7 +331,7 @@ test('administrator history tracks saved dates, failed attempts and deleted requ
 
 test('notification settings prevent retroactive SMS and keep email independent of SMS balance',async()=>{
  const {processNotificationQueue}=await import('../functions/lib/queue.js');
- const db=getAdminFirestore(adminApp),settingsRef=db.doc('settings/notificationPolicy');
+ const policyApp=initializeAdminApp({projectId:project},'policy-tests'),db=getAdminFirestore(policyApp),settingsRef=db.doc('settings/notificationPolicy');
  const owner=createPermitAPI({config:{apiKey:'demo-key',projectId:project},emulator:true,name:'policy-owner',ownerKey:'b'.repeat(64)});
  const register=()=>owner.api('requests',{privacy_consent:consent,author_name:'설정 검증',items:[{...item,team:'관리팀',team_id:'management'}]});
  const statuses=async queue_id=>(await owner.api('notify',{queue_id})).results.map(row=>row.channel+':'+row.status);
@@ -357,5 +357,5 @@ test('notification settings prevent retroactive SMS and keep email independent o
   await service.api('notification-policy',{sms:true,email:true});
   await worker(10000);
   assert.deepEqual(await statuses(offAgain.queue_id),['sms:skipped','sms:skipped','email:sent','email:sent']);
- }finally{await settingsRef.delete();await service.api('logout',{});await deleteApp(owner.app);}
+ }finally{await settingsRef.delete();await service.api('logout',{});await deleteApp(owner.app);await db.terminate();await deleteAdminApp(policyApp);}
 });
