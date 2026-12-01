@@ -56,3 +56,14 @@ test('Brevo receives the same plain text as SMS and returns the accepted message
  }});
  assert.equal(result,'brevo-message-test');
 });
+
+test('separate Brevo secrets preserve the existing SMS settings',async()=>{
+ const {withBrevoSecrets,validateNotificationConfig,enabledChannels}=await import('../lib/config.js');
+ const existing={solapi:config().solapi};
+ assert.equal(withBrevoSecrets(existing,{apiKey:'test-brevo'}),existing);
+ assert.equal(withBrevoSecrets(existing,{sender:'permit@example.com'}),existing);
+ const combined=validateNotificationConfig(withBrevoSecrets(existing,{apiKey:' test-brevo ',sender:' permit@example.com '}));
+ assert.equal(combined.solapi,existing.solapi);
+ assert.deepEqual(combined.brevo,{apiKey:'test-brevo',sender:'permit@example.com'});
+ assert.deepEqual(enabledChannels(combined),['sms','email']);
+});

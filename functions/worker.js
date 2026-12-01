@@ -2,11 +2,14 @@ import {reconcileNotificationHistory} from './lib/history.js';
 import {checkSolapi} from './lib/solapi-check.js';
 import {initializeApp} from 'firebase-admin/app';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
-import {validateNotificationConfig} from './lib/config.js';
+import {validateNotificationConfig,withBrevoSecrets} from './lib/config.js';
 import {processNotificationQueue} from './lib/queue.js';
 let db;
 try{
- let config;try{config=JSON.parse(process.env.PERMIT_NOTIFICATION_CONFIG||'');}catch(e){throw Error('GitHub의 PERMIT_NOTIFICATION_CONFIG 형식을 확인해 주세요.');}validateNotificationConfig(config);
+ let config;try{config=JSON.parse(process.env.PERMIT_NOTIFICATION_CONFIG||'');}catch(e){throw Error('GitHub의 PERMIT_NOTIFICATION_CONFIG 형식을 확인해 주세요.');}
+ const brevo={apiKey:process.env.PERMIT_BREVO_API_KEY,sender:process.env.PERMIT_BREVO_SENDER};
+ if(Boolean(brevo.apiKey)!==Boolean(brevo.sender))console.warn('Brevo 별도 설정은 API 키와 발신 주소가 모두 등록되면 사용합니다.');
+ config=validateNotificationConfig(withBrevoSecrets(config,brevo));
  if(process.argv.includes('--check-solapi')){await checkSolapi(config);console.log('솔라피 인증 조회 성공. 시험 문자와 이메일은 발송하지 않았습니다.');}
  if(process.argv.includes('--check-only')){console.log('::notice title=SOLAPI connection verified::SOLAPI authentication succeeded. This check did not send any messages.');}else{
  initializeApp({projectId:'permit-daesan-461e8'});db=getFirestore();const result=await processNotificationQueue({db,Timestamp,config});console.log(`알림 처리 완료: 조회 ${result.scanned}개, 처리 ${result.processed}개. 수신자와 비밀값은 로그에 기록하지 않습니다.`);

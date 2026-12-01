@@ -32,14 +32,12 @@ Google Cloud 결제 계정, Cloud Functions, Secret Manager를 사용하지 않�
 
 ## Brevo 자동 이메일 연결
 
-Brevo에서 발신 주소를 등록하고 필요한 발신 도메인 인증을 완료합니다. API 키를 만든 뒤 GitHub의 기존 `PERMIT_NOTIFICATION_CONFIG` JSON에 `solapi` 설정을 유지하고 다음 `brevo` 항목을 추가합니다.
+Brevo 발신 주소와 API 키는 GitHub Actions에 각각 새 Repository Secret으로 등록합니다.
 
-```json
-"brevo": {
-  "apiKey": "Brevo API 키",
-  "sender": "Brevo에서 인증된 발신 이메일"
-}
-```
+- `PERMIT_BREVO_API_KEY` — Brevo에서 생성한 API 키 원문
+- `PERMIT_BREVO_SENDER` — Brevo에서 인증된 발신 이메일 주소
+
+두 Secret에는 각각 값만 입력합니다. 기존 문자용 `PERMIT_NOTIFICATION_CONFIG`는 그대로 유지합니다. 별도 Secret 쌍이 모두 설정되면 기존 JSON의 Brevo 항목보다 우선합니다.
 
 설정 후 새 신청은 요청팀 담당자 이메일로 SMS와 동일한 일반 텍스트 본문을 보냅니다. 메일 서비스가 발송 요청을 수락한 경우 화면에 이메일 접수가 표시됩니다. 발송 작업을 이미 시작한 신청의 수신 대상이나 기존 접수 결과는 변경되지 않습니다.
 

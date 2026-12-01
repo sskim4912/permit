@@ -8,3 +8,9 @@ export function validateNotificationConfig(config){
  return config;
 }
 export function enabledChannels(config){const channels=[];if(config?.solapi)channels.push('sms');if(config?.brevo||config?.microsoft365)channels.push('email');return channels.length?channels:['sms','email'];}
+
+export function withBrevoSecrets(config,{apiKey='',sender=''}={}){
+ const key=apiKey.trim(),address=sender.trim();
+ if(!key||!address)return config;
+ return {...config,brevo:{apiKey:key,sender:address}};
+}
