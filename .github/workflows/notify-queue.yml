@@ -44,6 +44,8 @@ jobs:
       - name: Process queue and reconcile request delivery history
         env:
           PERMIT_NOTIFICATION_CONFIG: ${{ secrets.PERMIT_NOTIFICATION_CONFIG }}
+          PERMIT_BREVO_API_KEY: ${{ secrets.PERMIT_BREVO_API_KEY }}
+          PERMIT_BREVO_SENDER: ${{ secrets.PERMIT_BREVO_SENDER }}
         run: |
           if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             node functions/worker.js --check-solapi --reconcile-history
