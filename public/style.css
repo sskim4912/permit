@@ -516,3 +516,6 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
 #requestPanel:has(#entryContent[hidden]) .section-title{margin-bottom:0}
 
 #notificationResult{white-space:pre-line}
+
+.notification-policy-form{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:10px}
+.notification-policy-form label{display:flex;align-items:center;gap:5px;min-height:44px}

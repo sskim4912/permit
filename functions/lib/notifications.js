@@ -26,6 +26,7 @@ export function buildPlan(records,teams){
  }return tasks;
 }
 export function publicResults(tasks){return tasks.map(({team,channel,recipient,status,message,retryable,delivery_status,delivery_message,delivery_checked_at})=>({team,channel,recipient:recipient||'',status,message:message||'',retryable:!!retryable,...(delivery_status?{delivery_status,delivery_message:delivery_message||'',delivery_checked_at:delivery_checked_at||''}:{})}));}
+export class DeliverySkipped extends Error{}
 export class DeliveryError extends Error{constructor(message,{uncertain=false,retryable=true}={}){super(message);this.uncertain=uncertain;this.retryable=retryable;}}
 export async function sendTask(task,config,{fetchImpl=fetch,deliveryKey}={}){
  let url,headers,body;
@@ -69,11 +70,11 @@ export async function sendTask(task,config,{fetchImpl=fetch,deliveryKey}={}){
 export async function dispatchTasks({id,tasks,send,save}){
  let cursor=0,writing=Promise.resolve();const persist=()=>{const snapshot=structuredClone(tasks);writing=writing.then(()=>save(snapshot));return writing;};
  async function worker(){for(;;){const i=cursor++;if(i>=tasks.length)return;
-  const task=tasks[i];if(task.status==='sent'||task.status==='unknown'||(task.status==='failed'&&!task.retryable))continue;
+  const task=tasks[i];if(task.status==='sent'||task.status==='skipped'||task.status==='unknown'||(task.status==='failed'&&!task.retryable))continue;
   if(task.status==='sending'){Object.assign(task,{status:'unknown',retryable:false,message:'이전 발송 결과가 확정되지 않았습니다. 발송 내역 확인이 필요합니다.'});await persist();continue;}
   Object.assign(task,{status:'sending',retryable:false});await persist();
   try{const providerId=await send(task,`${id}-${task.id}`);Object.assign(task,{status:'sent',message:'발송 요청이 접수되었습니다.',retryable:false,providerId,...(task.channel==='sms'?{delivery_status:'pending'}:{})});}
-  catch(e){Object.assign(task,{status:e.uncertain?'unknown':'failed',message:e instanceof DeliveryError?e.message:'발송 처리 오류입니다. 관리자 확인이 필요합니다.',retryable:e instanceof DeliveryError?e.retryable:false});}
+  catch(e){Object.assign(task,{status:e instanceof DeliverySkipped?'skipped':e.uncertain?'unknown':'failed',message:e instanceof DeliveryError||e instanceof DeliverySkipped?e.message:'발송 처리 오류입니다. 관리자 확인이 필요합니다.',retryable:e instanceof DeliveryError?e.retryable:false});}
   await persist();
  }}await Promise.all([worker(),worker()]);return publicResults(tasks);
 }

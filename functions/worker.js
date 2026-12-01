@@ -10,7 +10,10 @@ try{
  const brevo={apiKey:process.env.PERMIT_BREVO_API_KEY,sender:process.env.PERMIT_BREVO_SENDER};
  if(Boolean(brevo.apiKey)!==Boolean(brevo.sender))console.warn('Brevo 별도 설정은 API 키와 발신 주소가 모두 등록되면 사용합니다.');
  config=validateNotificationConfig(withBrevoSecrets(config,brevo));
- if(process.argv.includes('--check-solapi')){await checkSolapi(config);console.log('솔라피 인증 조회 성공. 시험 문자와 이메일은 발송하지 않았습니다.');}
+ if(process.argv.includes('--check-solapi')){
+  try{await checkSolapi(config);console.log('솔라피 인증 조회 성공. 시험 문자와 이메일은 발송하지 않았습니다.');}
+  catch(error){if(process.argv.includes('--check-only'))throw error;console.warn('솔라피 인증 조회를 확인하지 못했습니다. 이메일 대기열 처리를 계속합니다.');}
+ }
  if(process.argv.includes('--check-only')){console.log('::notice title=SOLAPI connection verified::SOLAPI authentication succeeded. This check did not send any messages.');}else{
  initializeApp({projectId:'permit-daesan-461e8'});db=getFirestore();const result=await processNotificationQueue({db,Timestamp,config});console.log(`알림 처리 완료: 조회 ${result.scanned}개, 처리 ${result.processed}개. 수신자와 비밀값은 로그에 기록하지 않습니다.`);
  if(process.argv.includes('--reconcile-history')){const history=await reconcileNotificationHistory({db,Timestamp,config});console.log(`::notice title=Notification delivery audit::${JSON.stringify(history)}`);}

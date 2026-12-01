@@ -317,7 +317,7 @@ function restoreRosterAnchor(anchor){
  if(Math.abs(delta)>=1)window.scrollBy({top:delta,behavior:'instant'});
 }
 function render(){renderEntryVisibility();updateConsent();directoryUI.setAdmin(admin);$('notificationManual').hidden=!(admin&&notificationManualEligible);const focused=$('requestPanel').contains(document.activeElement)?document.activeElement:null;if($('requestPanel').closest('#list'))$('formHome').append($('requestPanel'));
- renderWeek();renderSort();const managed=admin||hasOwn();document.body.classList.toggle('admin-mode',managed);$('adminControls').hidden=!managed;$('mail').hidden=!admin;$('approve').hidden=!admin;$('ownerHelp').hidden=managed;$('processorLabel').textContent='관리자 담당자 이름';$('modeHint').textContent=admin?'관리자 담당자 이름으로 수정·삭제·발주처 제출을 처리합니다.':'같은 브라우저의 본인 신청은 이름을 다시 입력하지 않고 수정·삭제할 수 있습니다. (최대 5명 선택)';$('adminSettings').hidden=!admin;$('requestHistoryPanel').hidden=!admin;if(!admin&&$('requestHistoryPanel').open)clearHistory();$('applicantDownload').hidden=true;$('adminActor').hidden=!admin;document.querySelectorAll('.admin-only').forEach(element=>element.hidden=!admin);$('loginLabel').textContent=admin?'관리자 모드 · 로그아웃':'관리자 접속';
+ renderWeek();renderSort();const managed=admin||hasOwn();document.body.classList.toggle('admin-mode',managed);$('adminControls').hidden=!managed;$('mail').hidden=!admin;$('approve').hidden=!admin;$('ownerHelp').hidden=managed;$('processorLabel').textContent='관리자 담당자 이름';$('modeHint').textContent=admin?'관리자 담당자 이름으로 수정·삭제·발주처 제출을 처리합니다.':'같은 브라우저의 본인 신청은 이름을 다시 입력하지 않고 수정·삭제할 수 있습니다. (최대 5명 선택)';$('adminSettings').hidden=!admin;$('notificationPolicyPanel').hidden=!admin;if(!admin)$('notificationPolicyPanel').open=false;$('requestHistoryPanel').hidden=!admin;if(!admin&&$('requestHistoryPanel').open)clearHistory();$('applicantDownload').hidden=true;$('adminActor').hidden=!admin;document.querySelectorAll('.admin-only').forEach(element=>element.hidden=!admin);$('loginLabel').textContent=admin?'관리자 모드 · 로그아웃':'관리자 접속';
  const list=visibleRows();if(editing&&!list.some(row=>row.id===editing.id))list.unshift(editing);$('count').textContent=list.length+'명';
  const cell=(label,value,cls='')=>`<td data-label="${label}" class="${cls}">${value}</td>`;
  $('list').innerHTML=list.length?list.map((row,index)=>{
@@ -409,6 +409,45 @@ $('downloadMail').onclick=()=>{
  }catch(e){$('mailError').textContent='이메일 파일을 저장하지 못했습니다. 메일 앱 열기와 붙여넣기를 이용해 주세요.';}
 };
 $('recordMail').onclick=()=>{if(!admin||!mailItems.length)return;if(confirm('메일 앱에서 실제로 전송하셨나요? 선택한 신청의 전달 시각을 기록합니다.'))return processBulk('delivered',mailItems,$('mailError'));};
+let policyLoadSequence=0;
+function showNotificationPolicy(policy){
+ $('notificationPolicyHint').textContent=`신청 알림 · 문자 ${policy.sms?'자동 발송':'발송 중지'} · 이메일 ${policy.email?'자동 발송':'발송 중지'}`;
+ $('notificationPolicyHint').hidden=false;
+ $('smsEnabled').checked=policy.sms;
+ $('emailEnabled').checked=policy.email;
+ if(policy.smsReason==='balance'&&admin)$('notificationPolicyMessage').textContent='솔라피 잔액 부족으로 문자 자동 발송이 중지되었습니다.';
+}
+async function loadNotificationPolicy(){
+ const sequence=++policyLoadSequence;
+ try{
+  const policy=await api('notification-policy');
+  if(sequence!==policyLoadSequence||!policy)return;
+  showNotificationPolicy(policy);
+  for(const id of ['smsEnabled','emailEnabled','saveNotificationPolicy'])$(id).disabled=!admin;
+ }catch{
+  if(sequence===policyLoadSequence&&admin)$('notificationPolicyMessage').textContent='알림 설정을 불러오지 못했습니다. 메뉴를 다시 열어 주세요.';
+ }
+}
+$('notificationPolicyPanel').addEventListener('toggle',()=>{
+ if(admin&&$('notificationPolicyPanel').open){
+  for(const id of ['smsEnabled','emailEnabled','saveNotificationPolicy'])$(id).disabled=true;
+  $('notificationPolicyMessage').textContent='';
+  void loadNotificationPolicy();
+ }
+});
+$('notificationPolicyForm').onsubmit=async event=>{
+ event.preventDefault();
+ if(!admin||$('saveNotificationPolicy').disabled)return;
+ const sequence=++policyLoadSequence;
+ const ids=['smsEnabled','emailEnabled','saveNotificationPolicy'];
+ ids.forEach(id=>$(id).disabled=true);
+ try{
+  const policy=await api('notification-policy',{sms:$('smsEnabled').checked,email:$('emailEnabled').checked});
+  if(admin&&sequence===policyLoadSequence){$('notificationPolicyMessage').textContent='알림 발송 설정을 저장했습니다.';showNotificationPolicy(policy);}
+ }catch(error){
+  if(admin&&sequence===policyLoadSequence)$('notificationPolicyMessage').textContent=error.message;
+ }finally{if(sequence===policyLoadSequence)ids.forEach(id=>$(id).disabled=!admin);}
+};
 $('settingsForm').onsubmit=async event=>{event.preventDefault();try{recipient=(await api('settings',{recipient:$('recipient').value})).recipient;$('settingsMessage').textContent='수신 주소를 저장했습니다.';}catch(e){$('settingsMessage').textContent=e.message;}};
 $('downloadOwn').onclick=()=>{};
 $('downloadOwnExcel').onclick=()=>{};
@@ -451,6 +490,7 @@ function notificationSummary(results){
  for(const [channel,label] of [['sms','문자'],['email','이메일']]){
   const group=results.filter(item=>item.channel===channel);
   if(!group.length)continue;
+  if(group.some(item=>item.status==='skipped'))lines.push(`${label} · 발송 중지`);
   const failures=group.filter(item=>['failed','unknown'].includes(item.status)||item.delivery_status==='delivery_failed');
   const queued=group.filter(item=>['pending','sending'].includes(item.status));
   const accepted=group.filter(item=>item.status==='sent'&&item.delivery_status!=='delivery_failed');
@@ -465,7 +505,7 @@ function notificationSummary(results){
 }
 async function notifySubmitted({requestId=editing?.id,receipt=null,manual=false}={}){
  if(notificationChecking&&!manual&&!requestId&&!receipt)return;const sequence=++notificationSequence;notificationChecking=true;notificationManualEligible=false;$('notificationManual').hidden=true;const result=$('notificationResult');result.hidden=false;result.className='notification-result';result.textContent=(requestId?'선택한 신청의':'최근 신청의')+' 알림 발송 결과를 조회하고 있습니다…';result.setAttribute('aria-busy','true');$('retryNotifications').hidden=false;$('retryNotifications').disabled=true;$('retryNotifications').textContent='조회 중…';
- try{if(!requestId&&!pendingNotificationIds.length)throw Error('알림 대상 신청을 확인하지 못했습니다.');const data=receipt||await api('notify',requestId?{request_id:requestId}:{ids:pendingNotificationIds,queue_id:pendingNotificationQueue});if(sequence!==notificationSequence)return;if(!Array.isArray(data.results)||!data.results.length)throw Error('발송 결과를 확인하지 못했습니다.');notificationFailures=0;const waiting=data.results.some(r=>r.status==='pending'),errors=data.results.filter(r=>r.status!=='sent'||r.delivery_status==='delivery_failed'),failed=errors.some(r=>r.status!=='pending');notificationManualEligible=waiting||errors.some(r=>r.retryable);$('notificationManual').hidden=!(admin&&notificationManualEligible);const deliveryPending=data.results.some(r=>r.channel==='sms'&&r.delivery_status==='pending');result.classList.toggle('notification-error',failed);result.textContent=(requestId?'선택한 신청':'신청은 저장되었습니다.')+'\n'+notificationSummary(data.results);result.textContent+=' · 확인 시각 '+new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date());if(!requestId&&!deliveryPending&&(!errors.length||(!waiting&&!errors.some(r=>r.retryable)))){notificationFinished=true;try{sessionStorage.setItem('permit-pending-notifications',JSON.stringify({ids:pendingNotificationIds,queue_id:pendingNotificationQueue,finished:true}));}catch(e){}}
+ try{if(!requestId&&!pendingNotificationIds.length)throw Error('알림 대상 신청을 확인하지 못했습니다.');const data=receipt||await api('notify',requestId?{request_id:requestId}:{ids:pendingNotificationIds,queue_id:pendingNotificationQueue});if(sequence!==notificationSequence)return;if(!Array.isArray(data.results)||!data.results.length)throw Error('발송 결과를 확인하지 못했습니다.');notificationFailures=0;const waiting=data.results.some(r=>r.status==='pending'),errors=data.results.filter(r=>!['sent','skipped'].includes(r.status)||r.delivery_status==='delivery_failed'),failed=errors.some(r=>r.status!=='pending');notificationManualEligible=waiting||errors.some(r=>r.retryable);$('notificationManual').hidden=!(admin&&notificationManualEligible);const deliveryPending=data.results.some(r=>r.channel==='sms'&&r.delivery_status==='pending');result.classList.toggle('notification-error',failed);result.textContent=(requestId?'선택한 신청':'신청은 저장되었습니다.')+'\n'+notificationSummary(data.results);result.textContent+=' · 확인 시각 '+new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date());if(!requestId&&!deliveryPending&&(!errors.length||(!waiting&&!errors.some(r=>r.retryable)))){notificationFinished=true;try{sessionStorage.setItem('permit-pending-notifications',JSON.stringify({ids:pendingNotificationIds,queue_id:pendingNotificationQueue,finished:true}));}catch(e){}}
  }catch(e){if(sequence!==notificationSequence)return;result.classList.add('notification-error');$('notificationManual').hidden=!admin;notificationFailures++;if(['resource-exhausted','auth/too-many-requests'].includes(e.code)||/한도/.test(e.message))notificationFinished=true;result.textContent='알림 결과 조회 오류: '+e.message;}finally{if(sequence===notificationSequence){notificationChecking=false;notificationLastCheckedAt=Date.now();result.setAttribute('aria-busy','false');$('retryNotifications').disabled=false;$('retryNotifications').textContent='알림 발송 결과 확인';}}
 }
 $('retryNotifications').textContent='알림 발송 결과 확인';
@@ -473,4 +513,4 @@ $('retryNotifications').onclick=async()=>{const requestId=editing?.id;const data
 try{const saved=JSON.parse(sessionStorage.getItem('permit-pending-notifications')||'null');if(saved?.queue_id&&Array.isArray(saved.ids)&&saved.ids.length&&saved.ids.length<=10){pendingNotificationIds=saved.ids;pendingNotificationQueue=saved.queue_id;notificationFinished=!!saved.finished;$('notificationResult').hidden=false;$('notificationResult').textContent='이전 신청의 알림 발송 결과를 확인할 수 있습니다.';$('retryNotifications').hidden=false;}}catch(e){}
 setInterval(()=>{const now=Date.now(),elapsed=now-notificationStartedAt,interval=elapsed<60000?5000:elapsed<300000?15000:30000;if(document.visibilityState==='visible'&&elapsed<600000&&pendingNotificationQueue&&!notificationFinished&&!notificationChecking&&!busy&&!editing&&now-notificationLastCheckedAt>=Math.max(interval,notificationFailures?Math.min(300000,5000*2**Math.min(notificationFailures,6)):0))void notifySubmitted();},5000);
 void directoryUI.load();
-restoreDraft();render();refresh();
+restoreDraft();render();refresh();void loadNotificationPolicy();

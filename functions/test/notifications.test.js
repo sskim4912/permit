@@ -67,3 +67,20 @@ test('separate Brevo secrets preserve the existing SMS settings',async()=>{
  assert.deepEqual(combined.brevo,{apiKey:'test-brevo',sender:'permit@example.com'});
  assert.deepEqual(enabledChannels(combined),['sms','email']);
 });
+
+test('SMS cutoff excludes requests created at or before reactivation',async()=>{
+ const {channelEnabled,defaultNotificationPolicy}=await import('../lib/notification-policy.js');
+ const stamp=ms=>({toMillis:()=>ms});
+ assert.equal(channelEnabled(defaultNotificationPolicy,'sms',stamp(11)),false);
+ const policy={...defaultNotificationPolicy,sms:true,smsSince:stamp(10)};
+ assert.equal(channelEnabled(policy,'sms',stamp(9)),false);
+ assert.equal(channelEnabled(policy,'sms',stamp(10)),false);
+ assert.equal(channelEnabled(policy,'sms',stamp(11)),true);
+ assert.equal(channelEnabled(policy,'email',stamp(9)),true);
+});
+
+test('SMS balance guard reads available cash and rejects an unknown balance',async()=>{
+ const {readSolapiBalance}=await import('../lib/solapi-check.js');
+ assert.equal(await readSolapiBalance(config(),{fetchImpl:async()=>({ok:true,json:async()=>({balance:19,point:500})})}),19);
+ await assert.rejects(()=>readSolapiBalance(config(),{fetchImpl:async()=>({ok:true,json:async()=>({point:500})})}),/잔액/);
+});

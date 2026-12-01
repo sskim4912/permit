@@ -232,6 +232,21 @@ service cloud.firestore {
     match /notificationJobs/{id} { allow read, write: if false; }
     match /notificationClaims/{id} { allow read, write: if false; }
     match /notificationLimits/{id} { allow read, write: if false; }
+    function validChannelCutoff(channel, cutoff) {
+      let previous = resource == null ? (channel == 'email') : resource.data[channel];
+      let oldCutoff = resource == null ? null : resource.data[cutoff];
+      let next = request.resource.data;
+      return next[channel] is bool
+        && next[cutoff] == (next[channel] && !previous ? request.time : oldCutoff);
+    }
+    match /settings/notificationPolicy {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['sms','email','smsSince','emailSince','smsReason'])
+        && validChannelCutoff('sms','smsSince') && validChannelCutoff('email','emailSince')
+        && request.resource.data.smsReason == (request.resource.data.sms ? '' : (resource != null
+          && !resource.data.sms && resource.data.smsReason == 'balance' ? 'balance' : 'manual'));
+    }
     match /settings/mail {
       allow read: if isAdmin();
       allow create, update: if isAdmin()

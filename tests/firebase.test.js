@@ -243,11 +243,12 @@ test('notification HTTP handler verifies ownership and atomically prevents dupli
 test('free scheduled queue is atomic for ten visitors, private, deduplicated and readable only through browser receipts',async()=>{
  const {processNotificationQueue}=await import('../functions/lib/queue.js');const queueApp=initializeAdminApp({projectId:project},'queue-tests'),db=getAdminFirestore(queueApp);const owner=createPermitAPI({config:{apiKey:'demo-key',projectId:project},emulator:true,name:'queue-owner',ownerKey:'3'.repeat(64)}),other=createPermitAPI({config:{apiKey:'demo-key',projectId:project},emulator:true,name:'queue-other',ownerKey:'4'.repeat(64)});const sent=[];
  try{
+  await db.doc('settings/notificationPolicy').set({sms:true,email:true,smsSince:null,emailSince:null,smsReason:''});
   const created=await owner.api('requests',{privacy_consent:consent,author_name:'예약 알림 검증',items:Array.from({length:10},(_,i)=>({...item,name:'예약방문자'+i,team:'관리팀',team_id:'management'}))});assert.ok(created.queue_id);assert.equal(created.ids.length,10);
   const pending=await owner.api('notify',{queue_id:created.queue_id});assert.equal(pending.results[0].status,'pending');
   const publicDb=env.unauthenticatedContext().firestore();await assertFails(getDoc(doc(publicDb,'notificationQueue',created.queue_id)));await assertFails(setDoc(doc(publicDb,'applicantCopies','3'.repeat(64),'notificationReceipts',created.queue_id),{results:[{status:'sent'}]}));
   await assertFails(setDoc(doc(publicDb,'notificationQueue','z'.repeat(20)),{ids:created.ids,owner_key:'3'.repeat(64),status:'pending',created:serverTimestamp()}));
-  const worker=()=>processNotificationQueue({db,Timestamp:AdminTimestamp,config:{solapi:{}},send:async task=>{sent.push(task);return 'fake-solapi-receipt';},limit:100});
+  const worker=()=>processNotificationQueue({db,Timestamp:AdminTimestamp,config:{solapi:{}},readBalance:async()=>10000,send:async task=>{sent.push(task);return 'fake-solapi-receipt';},limit:100});
   const report=await worker();assert.equal(report.accepted,sent.length);assert.equal(report.attempted,report.accepted);const done=await owner.api('notify',{queue_id:created.queue_id});assert.equal(done.results.length,2);assert.ok(done.results.every(r=>r.status==='sent'&&r.channel==='sms'));assert.equal(done.results[0].to,undefined);assert.equal(done.results[0].providerId,undefined);assert.equal((await other.api('notify',{queue_id:created.queue_id})).results[0].status,'pending');
   assert.equal((await owner.api('notify',{request_id:created.ids[0]})).results.length,2);await assert.rejects(()=>other.api('notify',{request_id:created.ids[0]}),/본인/);
   const originalRef=db.doc('requests/'+created.ids[0]),copyRef=db.doc('applicantCopies/'+'3'.repeat(64)+'/items/'+created.ids[0]);const original=(await originalRef.get()).data();const {notification_queue_id,...legacy}=original;await originalRef.set(legacy);await copyRef.set(legacy);await assert.rejects(()=>owner.api('notify',{request_id:created.ids[0]}),/연결/);
@@ -325,4 +326,36 @@ test('administrator history tracks saved dates, failed attempts and deleted requ
   assert.ok((await service.api('history-search',{term:'이력 방문자',actor:'이력 신청자'})).some(row=>row.id===id&&row.deleted));
   assert.ok(!(await service.api('history-search',{term:'이력 방문자',actor:'해당 없음'})).some(row=>row.id===id));
  }finally{await service.api('logout',{});await deleteApp(owner.app);}
+});
+
+
+test('notification settings prevent retroactive SMS and keep email independent of SMS balance',async()=>{
+ const {processNotificationQueue}=await import('../functions/lib/queue.js');
+ const db=getAdminFirestore(adminApp),settingsRef=db.doc('settings/notificationPolicy');
+ const owner=createPermitAPI({config:{apiKey:'demo-key',projectId:project},emulator:true,name:'policy-owner',ownerKey:'b'.repeat(64)});
+ const register=()=>owner.api('requests',{privacy_consent:consent,author_name:'설정 검증',items:[{...item,team:'관리팀',team_id:'management'}]});
+ const statuses=async queue_id=>(await owner.api('notify',{queue_id})).results.map(row=>row.channel+':'+row.status);
+ const worker=balance=>processNotificationQueue({db,Timestamp:AdminTimestamp,config:{solapi:{},brevo:{}},readBalance:async()=>balance,send:async task=>'fake-'+task.channel,limit:100});
+ try{
+  await settingsRef.delete();
+  assert.equal((await owner.api('notification-policy')).sms,false);
+  await assert.rejects(()=>owner.api('notification-policy',{sms:true,email:true}),/관리자/);
+  const paused=await register();
+  await service.api('login',{password:'test-only-password'});
+  const enabled=await service.api('notification-policy',{sms:true,email:true});
+  assert.ok(enabled.smsSince.toMillis()>0);
+  await worker(10000);
+  assert.deepEqual(await statuses(paused.queue_id),['sms:skipped','sms:skipped','email:sent','email:sent']);
+  const newer=await register();
+  await worker(10000);
+  assert.deepEqual(await statuses(newer.queue_id),['sms:sent','sms:sent','email:sent','email:sent']);
+  const low=await register();
+  await worker(0);
+  assert.deepEqual(await statuses(low.queue_id),['sms:skipped','sms:skipped','email:sent','email:sent']);
+  assert.equal((await service.api('notification-policy')).smsReason,'balance');
+  const offAgain=await register();
+  await service.api('notification-policy',{sms:true,email:true});
+  await worker(10000);
+  assert.deepEqual(await statuses(offAgain.queue_id),['sms:skipped','sms:skipped','email:sent','email:sent']);
+ }finally{await settingsRef.delete();await service.api('logout',{});await deleteApp(owner.app);}
 });
