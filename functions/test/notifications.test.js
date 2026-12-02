@@ -84,3 +84,13 @@ test('SMS balance guard reads available cash and rejects an unknown balance',asy
  assert.equal(await readSolapiBalance(config(),{fetchImpl:async()=>({ok:true,json:async()=>({balance:19,point:500})})}),19);
  await assert.rejects(()=>readSolapiBalance(config(),{fetchImpl:async()=>({ok:true,json:async()=>({point:500})})}),/잔액/);
 });
+
+test('cash balance snapshot records the amount or an unavailable state without sending',async()=>{
+ const {saveSolapiBalance}=await import('../lib/solapi-check.js');
+ const saved=[];
+ const db={doc(path){assert.equal(path,'settings/solapiBalance');return {set:async data=>saved.push(data)};}};
+ const Timestamp={now:()=>123};
+ assert.equal(await saveSolapiBalance({db,Timestamp,readBalance:async()=>12340.5}),'available');
+ assert.equal(await saveSolapiBalance({db,Timestamp,readBalance:async()=>{throw Error('offline');}}),'unavailable');
+ assert.deepEqual(saved,[{status:'available',balance:12340.5,checked_at:123},{status:'unavailable',balance:null,checked_at:123}]);
+});

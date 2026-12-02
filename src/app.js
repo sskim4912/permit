@@ -317,7 +317,7 @@ function restoreRosterAnchor(anchor){
  if(Math.abs(delta)>=1)window.scrollBy({top:delta,behavior:'instant'});
 }
 function render(){renderEntryVisibility();updateConsent();directoryUI.setAdmin(admin);$('notificationManual').hidden=!(admin&&notificationManualEligible);const focused=$('requestPanel').contains(document.activeElement)?document.activeElement:null;if($('requestPanel').closest('#list'))$('formHome').append($('requestPanel'));
- renderWeek();renderSort();const managed=admin||hasOwn();document.body.classList.toggle('admin-mode',managed);$('adminControls').hidden=!managed;$('mail').hidden=!admin;$('approve').hidden=!admin;$('ownerHelp').hidden=managed;$('processorLabel').textContent='관리자 담당자 이름';$('modeHint').textContent=admin?'관리자 담당자 이름으로 수정·삭제·발주처 제출을 처리합니다.':'같은 브라우저의 본인 신청은 이름을 다시 입력하지 않고 수정·삭제할 수 있습니다. (최대 5명 선택)';$('adminSettings').hidden=!admin;$('notificationPolicyPanel').hidden=!admin;if(!admin)$('notificationPolicyPanel').open=false;$('requestHistoryPanel').hidden=!admin;if(!admin&&$('requestHistoryPanel').open)clearHistory();$('applicantDownload').hidden=true;$('adminActor').hidden=!admin;document.querySelectorAll('.admin-only').forEach(element=>element.hidden=!admin);$('loginLabel').textContent=admin?'관리자 모드 · 로그아웃':'관리자 접속';
+ renderWeek();renderSort();const managed=admin||hasOwn();document.body.classList.toggle('admin-mode',managed);$('adminControls').hidden=!managed;$('mail').hidden=!admin;$('approve').hidden=!admin;$('ownerHelp').hidden=managed;$('processorLabel').textContent='관리자 담당자 이름';$('modeHint').textContent=admin?'관리자 담당자 이름으로 수정·삭제·발주처 제출을 처리합니다.':'같은 브라우저의 본인 신청은 이름을 다시 입력하지 않고 수정·삭제할 수 있습니다. (최대 5명 선택)';$('adminSettings').hidden=!admin;$('notificationPolicyPanel').hidden=!admin;syncBalanceAccess();if(!admin)$('notificationPolicyPanel').open=false;$('requestHistoryPanel').hidden=!admin;if(!admin&&$('requestHistoryPanel').open)clearHistory();$('applicantDownload').hidden=true;$('adminActor').hidden=!admin;document.querySelectorAll('.admin-only').forEach(element=>element.hidden=!admin);$('loginLabel').textContent=admin?'관리자 모드 · 로그아웃':'관리자 접속';
  const list=visibleRows();if(editing&&!list.some(row=>row.id===editing.id))list.unshift(editing);$('count').textContent=list.length+'명';
  const cell=(label,value,cls='')=>`<td data-label="${label}" class="${cls}">${value}</td>`;
  $('list').innerHTML=list.length?list.map((row,index)=>{
@@ -409,6 +409,34 @@ $('downloadMail').onclick=()=>{
  }catch(e){$('mailError').textContent='이메일 파일을 저장하지 못했습니다. 메일 앱 열기와 붙여넣기를 이용해 주세요.';}
 };
 $('recordMail').onclick=()=>{if(!admin||!mailItems.length)return;if(confirm('메일 앱에서 실제로 전송하셨나요? 선택한 신청의 전달 시각을 기록합니다.'))return processBulk('delivered',mailItems,$('mailError'));};
+let balanceAccess=false,balanceSequence=0;
+const balanceAmount=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:2});
+async function loadSolapiBalance(){
+ if(!admin)return;
+ const sequence=++balanceSequence;
+ const amount=$('solapiBalance'),time=$('solapiBalanceTime');
+ try{
+  const result=await api('solapi-balance');
+  if(!admin||sequence!==balanceSequence||!result)return;
+  amount.textContent=result.status==='available'&&typeof result.balance==='number'
+   ?'솔라피 문자 잔액 '+balanceAmount.format(result.balance)+'원'
+   :result.status==='missing'?'솔라피 잔액 · 첫 조회 대기':'솔라피 잔액 확인 불가';
+  time.hidden=!result.checkedAt;
+  time.textContent=result.checkedAt?'예약 작업 확인: '+historyClock.format(new Date(result.checkedAt)):'';
+ }catch{
+  if(admin&&sequence===balanceSequence){amount.textContent='솔라피 잔액 확인 불가';time.hidden=true;time.textContent='';}
+ }
+}
+function syncBalanceAccess(){
+ if(balanceAccess===admin)return;
+ balanceAccess=admin;
+ if(admin){void loadSolapiBalance();return;}
+ balanceSequence++;
+ $('solapiBalance').textContent='솔라피 잔액 확인 중';
+ $('solapiBalanceTime').hidden=true;
+ $('solapiBalanceTime').textContent='';
+}
+setInterval(()=>{if(admin&&document.visibilityState==='visible')void loadSolapiBalance();},60000);
 let policyLoadSequence=0;
 function showNotificationPolicy(policy){
  $('notificationPolicyHint').textContent=`신청 알림 · 문자 ${policy.sms?'자동 발송':'발송 중지'} · 이메일 ${policy.email?'자동 발송':'발송 중지'}`;
@@ -433,6 +461,7 @@ $('notificationPolicyPanel').addEventListener('toggle',()=>{
   for(const id of ['smsEnabled','emailEnabled','saveNotificationPolicy'])$(id).disabled=true;
   $('notificationPolicyMessage').textContent='';
   void loadNotificationPolicy();
+  void loadSolapiBalance();
  }
 });
 $('notificationPolicyForm').onsubmit=async event=>{

@@ -109,6 +109,11 @@ export function createPermitAPI({config=firebaseConfig, emulator=false, name='pe
         message:policy[channel]?'발송 대기 중입니다. GitHub 예약 실행이 지연될 수 있습니다.':'발송 중지'
       }))};
     }
+    if(path==='solapi-balance'){
+      requireAdmin();
+      const entry=(await getDocFromServer(doc(db,'settings','solapiBalance'))).data();
+      return {status:entry?.status||'missing',balance:entry?.balance??null,checkedAt:eventTime(entry?.checked_at)};
+    }
     if(path==='notification-policy'){
       const ref=doc(db,'settings','notificationPolicy');
       if(!data)return readNotificationPolicy();

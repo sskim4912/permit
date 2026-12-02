@@ -18,3 +18,11 @@ export async function readSolapiBalance(config,options){
  if(typeof data.balance!=='number'||!Number.isFinite(data.balance)||data.balance<0)throw Error('솔라피 현금 잔액을 확인하지 못했습니다.');
  return data.balance;
 }
+
+export async function saveSolapiBalance({db,config,Timestamp,readBalance=readSolapiBalance}){
+  let balance=null;
+  try{balance=await readBalance(config);}catch{}
+  const status=balance===null?'unavailable':'available';
+  await db.doc('settings/solapiBalance').set({status,balance,checked_at:Timestamp.now()});
+  return status;
+}

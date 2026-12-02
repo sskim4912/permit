@@ -519,3 +519,6 @@ input[type=date]::-webkit-datetime-edit{padding:0;min-width:0}
 
 .notification-policy-form{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:10px}
 .notification-policy-form label{display:flex;align-items:center;gap:5px;min-height:44px}
+
+.solapi-balance{display:inline-block;margin-left:8px;padding:3px 7px;border-radius:6px;background:#eaf4ed;color:#305b45;font-size:12px;font-weight:600}
+#solapiBalanceTime{margin:6px 0 0}

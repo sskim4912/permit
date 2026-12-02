@@ -37,7 +37,8 @@
 <div id="applicantDownload" hidden><button type="button" id="downloadOwnExcel" class="outline">본인 신청 엑셀 다운로드</button><button type="button" id="downloadOwn" class="outline">본인 신청 CSV 다운로드</button><p class="muted">같은 브라우저에서 신청한 본인 내역만 저장합니다. 현재 상태·방문일·검색 조건이 적용됩니다.</p><p id="downloadOwnError" class="error" role="alert"></p></div>
 <details id="adminSettings" hidden><summary>관리 설정 · 다운로드</summary><div class="settings-content"><button id="downloadExcel" class="outline">조회 내역 엑셀 다운로드</button><button id="downloadDetailedExcel" class="outline">상세 내역 엑셀 다운로드</button><button id="downloadSeetecExcel" class="outline">씨텍 출입예약 양식 다운로드</button><form id="settingsForm"><label>발주처 수신 이메일 (최대 10개)<input id="recipient" type="text" inputmode="email" maxlength="2540" placeholder="a@example.com, b@example.com" aria-describedby="recipientHelp" required><span id="recipientHelp">여러 주소는 쉼표로 구분하세요. 같은 본문을 함께 전송합니다.</span></label><button class="outline">수신 주소 저장</button></form><p id="settingsMessage" role="status"></p></div></details>
 <details id="notificationPolicyPanel" class="request-history" hidden>
-<summary>알림 발송 설정</summary>
+<summary>알림 발송 설정 <span id="solapiBalance" class="solapi-balance">솔라피 잔액 확인 중</span></summary>
+<p id="solapiBalanceTime" class="muted" hidden></p>
 <form id="notificationPolicyForm" class="notification-policy-form">
 <label><input type="checkbox" id="smsEnabled" disabled> 문자 자동 발송</label>
 <label><input type="checkbox" id="emailEnabled" disabled> 이메일 자동 발송</label>

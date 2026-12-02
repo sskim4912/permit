@@ -1,5 +1,5 @@
 import {reconcileNotificationHistory} from './lib/history.js';
-import {checkSolapi} from './lib/solapi-check.js';
+import {checkSolapi,saveSolapiBalance} from './lib/solapi-check.js';
 import {initializeApp} from 'firebase-admin/app';
 import {getFirestore,Timestamp} from 'firebase-admin/firestore';
 import {validateNotificationConfig,withBrevoSecrets} from './lib/config.js';
@@ -15,7 +15,16 @@ try{
   catch(error){if(process.argv.includes('--check-only'))throw error;console.warn('솔라피 인증 조회를 확인하지 못했습니다. 이메일 대기열 처리를 계속합니다.');}
  }
  if(process.argv.includes('--check-only')){console.log('::notice title=SOLAPI connection verified::SOLAPI authentication succeeded. This check did not send any messages.');}else{
- initializeApp({projectId:'permit-daesan-461e8'});db=getFirestore();const result=await processNotificationQueue({db,Timestamp,config});console.log(`알림 처리 완료: 조회 ${result.scanned}개, 처리 ${result.processed}개. 수신자와 비밀값은 로그에 기록하지 않습니다.`);
+ initializeApp({projectId:'permit-daesan-461e8'});db=getFirestore();
+ let result;
+ try{result=await processNotificationQueue({db,Timestamp,config});}
+ finally{
+  try{
+   const status=await saveSolapiBalance({db,config,Timestamp});
+   console.log('::notice title=SOLAPI balance snapshot::Balance status stored: '+status);
+  }catch{console.warn('솔라피 잔액 상태를 저장하지 못했습니다.');}
+ }
+ console.log(`알림 처리 완료: 조회 ${result.scanned}개, 처리 ${result.processed}개. 수신자와 비밀값은 로그에 기록하지 않습니다.`);
  if(process.argv.includes('--reconcile-history')){const history=await reconcileNotificationHistory({db,Timestamp,config});console.log(`::notice title=Notification delivery audit::${JSON.stringify(history)}`);}
  console.log(`::notice title=Notification queue result::Scanned ${result.scanned}; processed ${result.processed}; attempted ${result.attempted}; provider accepted ${result.accepted}; failed ${result.failed}; unknown ${result.unknown}.`);
  }

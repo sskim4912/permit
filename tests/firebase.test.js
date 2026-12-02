@@ -359,3 +359,16 @@ test('notification settings prevent retroactive SMS and keep email independent o
   assert.deepEqual(await statuses(offAgain.queue_id),['sms:skipped','sms:skipped','email:sent','email:sent']);
  }finally{await settingsRef.delete();await service.api('logout',{});await deleteApp(owner.app);await db.terminate();await deleteAdminApp(policyApp);}
 });
+
+test('SOLAPI cash balance snapshots are admin-readable and readonly to web clients',async()=>{
+ const ref=db=>doc(db,'settings','solapiBalance');
+ const snapshot={status:'available',balance:12340.5,checked_at:serverTimestamp()};
+ await env.withSecurityRulesDisabled(context=>setDoc(ref(context.firestore()),snapshot));
+ await assertFails(getDoc(ref(env.unauthenticatedContext().firestore())));
+ const adminDb=env.authenticatedContext(ADMIN_UID).firestore();
+ await assertSucceeds(getDoc(ref(adminDb)));
+ await assertFails(setDoc(ref(adminDb),{...snapshot,balance:999999}));
+ await service.api('login',{password:'test-only-password'});
+ try{assert.equal((await service.api('solapi-balance')).balance,12340.5);}
+ finally{await service.api('logout',{});}
+});
