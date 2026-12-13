@@ -113,21 +113,21 @@ test('visitor form can collapse without losing input and administrator editing o
 test('numeric input autoformats, auto-saves and submits without manual draft commands',async()=>{
  const {dom,w,d,enter,calls,submit}=await setup();try{enter('purpose','테스트');enter('team','테스트팀');enter('name','가상방문자');assert.equal(enter('birth','19900123').value,'1990-01-23');assert.equal(enter('phone','01000000000').value,'010-0000-0000');await tick();assert.equal(JSON.parse(w.sessionStorage.getItem('permit-draft'))[0].birth,'1990-01-23');assert.match(d.querySelector('#draftStatus').textContent,/자동 임시저장됨/);assert.equal(d.querySelector('#privacyApplicantName').textContent,'가상방문자');assert.equal(d.querySelector('#authorLine').hidden,true);await submit();assert.equal(calls[0].data.author_name,'가상방문자');assert.equal(calls[0].data.items[0].phone,'010-0000-0000');assert.equal(w.sessionStorage.getItem('permit-draft'),null);assert.equal(d.querySelector('[name="name"]').value,'');assert.match(d.querySelector('#list').textContent,/미처리/);}finally{dom.window.close();}
 });
-test('passenger selection clears and disables vehicle fields and saves them blank',async()=>{
- const {dom,w,d,calls,submit}=await setup({draft:[base]});
+test('passengers can enter and save vehicle details',async()=>{
+ const {dom,w,d,enter,calls,submit}=await setup({draft:[base]});
  try{
   const role=d.querySelector('[name="role"]');
-  const vehicleFields=['plate','vehicle_type','vehicle_name'].map(name=>d.querySelector('[name="'+name+'"]'));
-  const selectRole=value=>{role.value=value;role.dispatchEvent(new w.Event('change',{bubbles:true}));};
-  selectRole('동승자');
-  assert.ok(vehicleFields.every(input=>input.disabled&&input.value===''));
-  selectRole('운전자');
-  assert.ok(vehicleFields.every(input=>!input.disabled));
-  assert.equal(vehicleFields[1].value,'승용');
-  selectRole('동승자');
+  role.value='동승자';
+  role.dispatchEvent(new w.Event('change',{bubbles:true}));
+  const [plate,type,name]=['plate','vehicle_type','vehicle_name'].map(key=>d.querySelector('[name="'+key+'"]'));
+  assert.ok([plate,type,name].every(input=>!input.disabled));
+  assert.deepEqual([plate.value,type.value,name.value],[base.plate,base.vehicle_type,base.vehicle_name]);
+  enter('plate','123가4567');
+  type.value='승합';
+  enter('vehicle_name','스타리아');
   await submit();
-  const {plate,vehicle_type,vehicle_name}=calls.find(call=>call.path==='requests').data.items[0];
-  assert.deepEqual([plate,vehicle_type,vehicle_name],['','','']);
+  const item=calls.find(call=>call.path==='requests').data.items[0];
+  assert.deepEqual([item.role,item.plate,item.vehicle_type,item.vehicle_name],['동승자','123가4567','승합','스타리아']);
  }finally{dom.window.close();}
 });
 

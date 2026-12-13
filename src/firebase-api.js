@@ -27,7 +27,6 @@ const editable = row => ['승인 대기','현장 제출'].includes(row.status) &
 const personName = value => {const name=String(value||'').trim();if(!name||name.length>50)throw Error('작성·수정·삭제하는 분의 이름을 50자 이내로 입력해 주세요.');return name;};
 function payload(item) {
   const result=Object.fromEntries(FIELDS.map(key=>[key,String(item[key]??(key==='visit_end_date'?item.visit_date:'')??'').trim()]));
-  if(result.role==='동승자')for(const key of ['plate','vehicle_type','vehicle_name'])result[key]='';
   for(const key of ['visit_date','visit_end_date','birth']) {
     const value=result[key];
     if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||Number.isNaN(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value) throw Error('날짜를 YYYY-MM-DD 형식으로 확인해 주세요.');
