@@ -17,6 +17,12 @@ test('Aurora rows 1–5 and original formatting are retained with matched visito
  assert.equal(result.headerColors[0],10);assert.deepEqual(result.borders,[1,1]);assert.equal(result.fill,0);
  assert.deepEqual(result.setup,{paper:9,width:1,height:1,landscape:true});assert.equal(result.fit,true);assert.equal(result.printArea,'Sheet1!$A$1:$M$11');
 });
+test('passenger rows omit previously saved vehicle information',async()=>{
+ const vehicle={plate:'123가4567',vehicle_type:'승용',vehicle_name:'소나타'};
+ const result=await read([{...vehicle,role:'동승자',name:'동승자',company:'검증회사'},{...vehicle,role:'운전자',name:'운전자'}]);
+ assert.deepEqual(result.data[0].slice(3,6),['','','검증회사']);
+ assert.deepEqual(result.data[1].slice(3,5),['123가4567','소나타']);
+});
 test('missing values stay blank and hundreds of people are retained on the one-page XLS print setting',async()=>{
  const rows=Array.from({length:500},(_,i)=>({name:'방문자'+i}));const result=await read(rows);
  assert.equal(result.rows,505);assert.equal(result.data[499][0],'방문자499');assert.ok(result.data.every(row=>row.slice(1).every(v=>v==='')));

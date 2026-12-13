@@ -113,6 +113,24 @@ test('visitor form can collapse without losing input and administrator editing o
 test('numeric input autoformats, auto-saves and submits without manual draft commands',async()=>{
  const {dom,w,d,enter,calls,submit}=await setup();try{enter('purpose','테스트');enter('team','테스트팀');enter('name','가상방문자');assert.equal(enter('birth','19900123').value,'1990-01-23');assert.equal(enter('phone','01000000000').value,'010-0000-0000');await tick();assert.equal(JSON.parse(w.sessionStorage.getItem('permit-draft'))[0].birth,'1990-01-23');assert.match(d.querySelector('#draftStatus').textContent,/자동 임시저장됨/);assert.equal(d.querySelector('#privacyApplicantName').textContent,'가상방문자');assert.equal(d.querySelector('#authorLine').hidden,true);await submit();assert.equal(calls[0].data.author_name,'가상방문자');assert.equal(calls[0].data.items[0].phone,'010-0000-0000');assert.equal(w.sessionStorage.getItem('permit-draft'),null);assert.equal(d.querySelector('[name="name"]').value,'');assert.match(d.querySelector('#list').textContent,/미처리/);}finally{dom.window.close();}
 });
+test('passenger selection clears and disables vehicle fields and saves them blank',async()=>{
+ const {dom,w,d,calls,submit}=await setup({draft:[base]});
+ try{
+  const role=d.querySelector('[name="role"]');
+  const vehicleFields=['plate','vehicle_type','vehicle_name'].map(name=>d.querySelector('[name="'+name+'"]'));
+  const selectRole=value=>{role.value=value;role.dispatchEvent(new w.Event('change',{bubbles:true}));};
+  selectRole('동승자');
+  assert.ok(vehicleFields.every(input=>input.disabled&&input.value===''));
+  selectRole('운전자');
+  assert.ok(vehicleFields.every(input=>!input.disabled));
+  assert.equal(vehicleFields[1].value,'승용');
+  selectRole('동승자');
+  await submit();
+  const {plate,vehicle_type,vehicle_name}=calls.find(call=>call.path==='requests').data.items[0];
+  assert.deepEqual([plate,vehicle_type,vehicle_name],['','','']);
+ }finally{dom.window.close();}
+});
+
 test('old tab drafts restore automatically with per-person visit details',async()=>{
  const saved=[{...base,purpose:'회의'},{...base,name:'다른방문자',purpose:'점검',team:'안전팀',gate:'정문',visit_date:'2026-10-16'}];const {dom,d}=await setup({draft:saved});try{assert.equal(d.querySelectorAll('.person').length,2);assert.equal(d.querySelectorAll('[name="purpose"]')[1].value,'점검');assert.equal(d.querySelectorAll('[name="gate"]')[1].value,'정문');assert.match(d.querySelector('#draftStatus').textContent,/복원/);}finally{dom.window.close();}
 });
